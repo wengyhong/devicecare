@@ -1,0 +1,32 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+export const environmentSchema = z.object({
+  NODE_ENV: z
+    .enum(['development', 'test', 'production'])
+    .default('development'),
+  HOST: z.string().min(1).default('127.0.0.1'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  WEB_ORIGIN: z
+    .url()
+    .refine(
+      (value) => ['http:', 'https:'].includes(new URL(value).protocol),
+      'Expected an HTTP(S) origin',
+    )
+    .default('http://127.0.0.1:5173'),
+});
+
+export type Environment = z.infer<typeof environmentSchema>;
+
+export function readEnvironment(
+  input: NodeJS.ProcessEnv = process.env,
+): Environment {
+  const parsed = environmentSchema.safeParse(input);
+  if (!parsed.success) {
+    // Report invalid field names, never environment values that could contain secrets.
+    throw new Error(
+      `Invalid environment configuration: ${parsed.error.issues.map((issue) => issue.path.join('.')).join(', ')}`,
+    );
+  }
+  return parsed.data;
+}
