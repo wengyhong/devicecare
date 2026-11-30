@@ -9,7 +9,7 @@ export class HealthController {
       service: 'devicecare-api',
       version: '0.1.0',
       timestamp: new Date().toISOString(),
-      checks: { application: 'up', database: 'not_configured' },
+      checks: { application: 'up', database: 'not_checked' },
     };
   }
 }

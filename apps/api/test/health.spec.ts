@@ -21,7 +21,7 @@ describe('Foundation API', () => {
     expect(response.body).toMatchObject({
       status: 'ok',
       service: 'devicecare-api',
-      checks: { database: 'not_configured' },
+      checks: { database: 'not_checked' },
     });
     expect(Number.isNaN(Date.parse(response.body.timestamp))).toBe(false);
   });

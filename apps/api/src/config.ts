@@ -14,6 +14,15 @@ export const environmentSchema = z.object({
       'Expected an HTTP(S) origin',
     )
     .default('http://127.0.0.1:5173'),
+
+  DATABASE_URL: z
+    .url()
+    .refine(
+      (value) =>
+        value.startsWith('postgresql://') || value.startsWith('postgres://'),
+      'Expected a PostgreSQL connection URL',
+    )
+    .optional(),
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

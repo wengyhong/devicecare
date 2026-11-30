@@ -1,0 +1,179 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Store{
+  id String @id @default(uuid()) @db.Uuid
+  code String @unique @db.VarChar(20)
+  name String @db.VarChar(100)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  assignments StaffStoreAssignment[]
+  purchases PurchaseRecord[]
+}
+
+model StaffProfile{
+  id String @id @default(uuid()) @db.Uuid
+  authUserId String @unique @db.Uuid
+  displayName String @db.VarChar(100)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  assignments StaffStoreAssignment[]
+
+  submittedClaims Claim[] @relation("SubmittedClaims")
+  assignedClaims  Claim[] @relation("AssignedClaims")
+  assessments Assessment[]
+  decisions Decision[]
+  claimHistory ClaimHistory[]
+
+}
+
+model StaffStoreAssignment{
+
+  staffProfileId String @db.Uuid
+  storeId String @db.Uuid
+  assignedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  staffProfile StaffProfile @relation(fields: [staffProfileId], references: [id], onDelete: Restrict)
+  store Store @relation(fields:[storeId], references:[id], onDelete: Restrict)
+
+  @@id([staffProfileId, storeId])
+  @@index([storeId])
+}
+
+model Device{
+  id String @id @default(uuid()) @db.Uuid
+  serialNumber String @unique @db.VarChar(100)
+  brand String @db.VarChar(100)
+  modelName String @db.VarChar(100)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  purchase PurchaseRecord?
+}
+
+model PurchaseRecord{
+  id String @id @default(uuid()) @db.Uuid
+  deviceId String @db.Uuid @unique
+  storeId String @db.Uuid
+  purchasedOn DateTime @db.Date
+  warrantyMonths Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  store Store @relation(fields:[storeId], references:[id], onDelete: Restrict)
+
+  @@index([storeId])
+
+  claims Claim[]
+
+}
+
+enum ClaimStatus{
+  SUBMITTED
+  ASSESSMENT
+  DECISION_PENDING
+  ACTION_IN_PROGRESS
+  RESOLVED
+}
+
+enum ClaimType{
+  RETURN
+  WARRANTY
+}
+
+model Claim{
+  id                  String @id @default(uuid()) @db.Uuid
+  purchaseRecordId    String @db.Uuid
+  submittedById       String @db.Uuid
+  assignedAssessorId  String? @db.Uuid
+  type                ClaimType
+  status              ClaimStatus @default(SUBMITTED)
+  description         String @db.VarChar(2000)
+  version             Int         @default(1)
+  resolvedAt          DateTime?   @db.Timestamptz(3)
+  createdAt           DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime    @default(now()) @updatedAt @db.Timestamptz(3)
+
+  purchaseRecord   PurchaseRecord @relation(fields: [purchaseRecordId], references: [id], onDelete: Restrict)
+  submittedBy      StaffProfile   @relation("SubmittedClaims", fields: [submittedById], references: [id], onDelete: Restrict)
+  assignedAssessor StaffProfile?  @relation("AssignedClaims", fields: [assignedAssessorId], references: [id], onDelete: Restrict)
+  assessment Assessment?
+  decision Decision?
+  history ClaimHistory[]
+
+  @@index([purchaseRecordId])
+  @@index([submittedById])
+  @@index([assignedAssessorId])
+  @@index([status, createdAt])
+}
+
+model Assessment{
+  id String @id @default(uuid()) @db.Uuid
+  claimId String @unique @db.Uuid
+  assessorId String @db.Uuid
+  findings String @db.VarChar(4000)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+    claim    Claim        @relation(fields: [claimId], references: [id], onDelete: Restrict)
+    assessor StaffProfile @relation(fields: [assessorId], references: [id], onDelete: Restrict)
+
+    @@index([assessorId])
+}
+
+enum DecisionOutcome{
+  REPAIR
+  REPLACEMENT
+  REJECTION
+}
+
+model Decision{
+  id String @id @default(uuid()) @db.Uuid
+  claimId String @unique @db.Uuid
+  decidedById String @db.Uuid
+  outcome DecisionOutcome
+  rejectionReason String? @db.VarChar(2000)
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+
+  claim     Claim        @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  decidedBy StaffProfile @relation(fields: [decidedById], references: [id], onDelete: Restrict)
+
+  @@index([decidedById])
+}
+
+enum ClaimHistoryAction{
+  CLAIM_SUBMITTED
+  ASSESSOR_ASSIGNED
+  ASSESSMENT_STARTED
+  ASSESSMENT_COMPLETED
+  DECISION_RECORDED
+  ACTION_COMPLETED
+}
+
+model ClaimHistory{
+  id String @id @default(uuid()) @db.Uuid
+  claimId String @db.Uuid
+  actorId String @db.Uuid
+  claimVersion Int
+  action ClaimHistoryAction
+  fromStatus ClaimStatus?
+  toStatus ClaimStatus
+  changes Json @db.JsonB
+  createdAt DateTime        @default(now()) @db.Timestamptz(3)
+
+  claim     Claim        @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  actor StaffProfile @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([claimId, claimVersion])
+  @@index([actorId, createdAt])
+}
