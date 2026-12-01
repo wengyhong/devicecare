@@ -23,6 +23,19 @@ export const environmentSchema = z.object({
       'Expected a PostgreSQL connection URL',
     )
     .optional(),
+
+  SUPABASE_URL: z
+    .string()
+    .regex(
+      /^https:\/\/[a-z0-9]+\.supabase\.co\/?$/,
+      'Expected a hosted Supabase HTTPS project URL',
+    )
+    .transform((value) => value.replace(/\/$/, ''))
+    .optional(),
+
+  DEMO_STAFF_AUTH_USER_ID: z.uuid().optional(),
+
+  DEMO_STAFF_STORE_CODE: z.string().trim().min(1).max(20).optional(),
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

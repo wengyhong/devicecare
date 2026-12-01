@@ -14,6 +14,7 @@ import {
   ClaimStatus,
   ClaimType,
   DecisionOutcome,
+  StaffRole,
 } from '../src/generated/prisma/enums.js';
 import { loadTestDatabaseUrl } from './helpers/test-database.js';
 
@@ -97,6 +98,7 @@ describe('Decision database behaviour', () => {
       data: {
         authUserId: randomUUID(),
         displayName: 'Fictional Decision Submitter',
+        role: StaffRole.STORE_STAFF,
       },
     });
     staffIds.push(submitter.id);
@@ -106,6 +108,7 @@ describe('Decision database behaviour', () => {
       data: {
         authUserId: randomUUID(),
         displayName: 'Fictional Decision Author',
+        role: StaffRole.ADMIN,
       },
     });
     staffIds.push(decider.id);
@@ -299,6 +302,7 @@ describe('Decision database behaviour', () => {
       data: {
         authUserId: randomUUID(),
         displayName: 'Fictional Alternative Decision Author',
+        role: StaffRole.ADMIN,
       },
     });
     staffIds.push(anotherAuthor.id);

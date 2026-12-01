@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   Activity,
   ArrowUpRight,
@@ -16,7 +17,10 @@ import {
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { apiConfiguration } from './config';
-
+import { useAuthSession } from './hooks/use-auth-session';
+import SignInForm from './components/sign-in-form';
+import { useStaffAccess } from './hooks/use-staff-access';
+import SignOutButton from './components/sign-out-button';
 const healthSchema = z.object({
   status: z.literal('ok'),
   service: z.literal('devicecare-api'),
@@ -94,6 +98,43 @@ export function App() {
     };
   }, [checkConnection]);
 
+  const auth = useAuthSession();
+  const staffAccess = useStaffAccess(auth.session?.access_token ?? null);
+
+  let authenticationContent: ReactNode = null;
+  if (auth.loading) {
+    authenticationContent = <p role="status">Checking session…</p>;
+  } else if (!auth.session) {
+    authenticationContent = <SignInForm />;
+  } else if (staffAccess.status === 'checking') {
+    authenticationContent = <p role="status">Checking staff access…</p>;
+  } else if (staffAccess.status === 'ready') {
+    authenticationContent = (
+      <p role="status">
+        Staff ID: {staffAccess.staff.staffId}
+        <br />
+        Role: {staffAccess.staff.role}
+        <br />
+        Assigned stores: {staffAccess.staff.storeIds.length}
+      </p>
+    );
+  } else if (staffAccess.status === 'unauthenticated') {
+    authenticationContent = (
+      <p role="alert">
+        Your session could not be verified. Please sign out and sign in again.
+      </p>
+    );
+  } else if (staffAccess.status === 'forbidden') {
+    authenticationContent = (
+      <p role="alert">
+        Your account does not have active staff access. Contact an
+        administrator.
+      </p>
+    );
+  } else if (staffAccess.status === 'error') {
+    authenticationContent = <p role="alert">{staffAccess.message}</p>;
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -156,6 +197,10 @@ export function App() {
               <Layers3 size={16} /> Stage 1 of 10
             </div>
           </div>
+          <section className="system-card" aria-label="Staff authentication">
+            {authenticationContent}
+            {!auth.loading && auth.session && <SignOutButton />}
+          </section>
           <section className="hero" aria-labelledby="hero-title">
             <div className="hero-copy">
               <span className="hero-label">

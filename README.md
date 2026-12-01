@@ -8,16 +8,21 @@ This is an AI-assisted learning project built incrementally by a C#/.NET develop
 
 - React overview screen with a backend connection check and manual retry.
 - NestJS health endpoint at `GET /api/health`.
+- Supabase email/password sign-in, browser session restoration, and local-session sign-out.
+- Protected `GET /api/auth/me` with ES256 token verification and active staff-profile resolution from PostgreSQL.
+- Frontend staff-access loading, success, denial, and failure states.
 - Runtime environment validation and frontend health-response validation.
 - NestJS Prisma service with startup connection and orderly shutdown cleanup.
-- Nine Prisma migrations covering Store, StaffProfile, StaffStoreAssignment, Device, PurchaseRecord, Claim, Assessment, Decision, and ClaimHistory.
+- Ten Prisma migrations covering the nine core models and staff role/activation fields.
 - Repeatable seed data for two fictional stores.
+- Guarded development commands to provision a fictional staff profile and assign an existing store.
 - Separate default and guarded PostgreSQL integration test suites.
+- Playwright authentication tests using fictional sessions and intercepted Auth/API responses.
 - TypeScript, ESLint, and Prettier configuration.
 
 The schema can store the core journey, but business endpoints and screens have not been implemented. Users cannot register or process claims through the application yet. The health endpoint reports `database: "not_checked"`: it is a liveness check, without a database query on each request.
 
-See [the core data model](docs/data-model.md) for relationships and date/time conventions, and [the claim workflow](docs/claim-workflow.md) for the allowed status paths and decision outcomes. Audit timestamps are exchanged as UTC instants; purchase dates and eligibility business dates follow the documented calendar-date conventions.
+See [the core data model](docs/data-model.md) for relationships and date/time conventions, [the claim workflow](docs/claim-workflow.md) for allowed status paths, and [the permission baseline](docs/permissions.md) for implemented authentication and planned business permissions. Audit timestamps are exchanged as UTC instants; purchase dates and eligibility business dates follow the documented calendar-date conventions.
 
 ## Prerequisites
 
@@ -27,7 +32,7 @@ See [the core data model](docs/data-model.md) for relationships and date/time co
 
 The commands below target Windows PowerShell. `npm.cmd` avoids the PowerShell script execution restriction that can block `npm.ps1`.
 
-Normal backend startup requires a configured, available development database. Supabase resources are not required for the current local setup. The Prisma CLI, client, and PostgreSQL adapter are pinned to 7.10.1.
+Normal backend startup requires a configured, available development database and a hosted development Supabase project URL. Browser sign-in also requires that project's publishable key and an Auth account. The Prisma CLI, client, and PostgreSQL adapter are pinned to 7.10.1; `jose` is pinned to 6.2.18, the Supabase browser client to 2.119.2, and Playwright Test to 1.65.1.
 
 ## Repository structure
 
@@ -35,7 +40,9 @@ Normal backend startup requires a configured, available development database. Su
 apps/
   api/    NestJS backend, Prisma schema/migrations, and tests
   web/    React + Vite frontend with Tailwind CSS and shadcn/ui components
-docs/     Data model and claim workflow decisions
+docs/     Data model, workflow, and permission decisions
+tests/e2e/  Playwright browser tests and fictional Auth/API fixtures
+playwright.config.ts  Isolated Chromium test configuration
 ```
 
 The root npm workspace manages both applications. Run the following commands from the repository root.
@@ -50,7 +57,7 @@ npm.cmd ci
 
 `npm ci` replaces the installed dependency directory and installs the versions recorded in `package-lock.json` without updating the lockfile.
 
-Complete [environment configuration](#environment-configuration) before continuing. Start Docker Desktop, then prepare the development database and client before starting the applications:
+Complete [environment configuration](#environment-configuration) and [Supabase Auth setup](#supabase-auth-and-fictional-demo-staff) before continuing. Start Docker Desktop, then prepare the development database and client before starting the applications:
 
 ```powershell
 docker compose up -d --wait db-dev
@@ -62,12 +69,13 @@ npm.cmd run dev
 
 `--wait` waits for PostgreSQL to become healthy. `prisma generate` produces the ignored TypeScript client under `apps/api/src/generated/prisma`; run it again after changing the schema. `migrate dev` applies development migrations, and `seed` upserts the two fictional stores. The command runs from the backend workspace through npm's `-w` option, so configuration is read from `apps/api/.env`.
 
-Keep the final development command running. It builds the backend before starting its watchers and starts the Vite development server. Backend initialisation awaits Prisma's connection hook; an unavailable database prevents startup from completing. A missing `DATABASE_URL` also prevents startup outside test mode.
+Keep the final development command running. It builds the backend before starting its watchers and starts the Vite development server. Backend initialisation awaits Prisma's connection hook; an unavailable database prevents startup from completing. A missing `DATABASE_URL` prevents startup outside test mode. When a database is configured, a missing `SUPABASE_URL` also prevents startup. Public signing-key discovery happens when a token is verified, so startup success does not establish live Auth connectivity.
 
-| Application             | Address                          |
-| ----------------------- | -------------------------------- |
-| Frontend                | http://127.0.0.1:5173            |
-| Backend health endpoint | http://127.0.0.1:3001/api/health |
+| Application             | Address                           |
+| ----------------------- | --------------------------------- |
+| Frontend                | http://127.0.0.1:5173             |
+| Backend health endpoint | http://127.0.0.1:3001/api/health  |
+| Current staff endpoint  | http://127.0.0.1:3001/api/auth/me |
 
 Open the frontend and confirm that the backend connection card shows **Connected & ready**. Use **Check connection** to retry. Press **Ctrl+C** in the terminal to stop the development processes.
 
@@ -78,13 +86,13 @@ Use `127.0.0.1` consistently: browsers treat `localhost` and `127.0.0.1` as diff
 From the repository root, copy each example only if its destination does not already exist:
 
 ```powershell
-Copy-Item .env.example .env
-Copy-Item apps/api/.env.example apps/api/.env
-Copy-Item apps/api/.env.test.example apps/api/.env.test
-Copy-Item apps/web/.env.example apps/web/.env
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+if (!(Test-Path apps/api/.env)) { Copy-Item apps/api/.env.example apps/api/.env }
+if (!(Test-Path apps/api/.env.test)) { Copy-Item apps/api/.env.test.example apps/api/.env.test }
+if (!(Test-Path apps/web/.env)) { Copy-Item apps/web/.env.example apps/web/.env }
 ```
 
-Preserve existing local settings when the destination already exists. Restart the development processes after changing configuration. The frontend `.env` is optional when using its default API address.
+Preserve existing local settings when the destination already exists. Restart the development processes after changing configuration. The frontend has a default API address, but sign-in requires the Supabase settings below.
 
 The examples contain empty password settings or placeholders, not usable credentials:
 
@@ -94,16 +102,21 @@ The examples contain empty password settings or placeholders, not usable credent
 
 Percent-encode only the password component when embedding it in a URL. Keep the original password in the root `.env`. A long randomly generated hexadecimal password avoids URL-special characters. The root file configures Compose; backend commands load `apps/api/.env`, while the database test helper explicitly reads `apps/api/.env.test` without falling back to development settings.
 
-| Application | Variable       | Default or requirement                 |
-| ----------- | -------------- | -------------------------------------- |
-| Backend     | `NODE_ENV`     | `development`                          |
-| Backend     | `HOST`         | `127.0.0.1`                            |
-| Backend     | `PORT`         | `3001`                                 |
-| Backend     | `WEB_ORIGIN`   | `http://127.0.0.1:5173`                |
-| Backend     | `DATABASE_URL` | Required outside test mode; no default |
-| Frontend    | `VITE_API_URL` | `http://127.0.0.1:3001`                |
+| Application | Variable                        | Default or requirement                                           |
+| ----------- | ------------------------------- | ---------------------------------------------------------------- |
+| Backend     | `NODE_ENV`                      | `development`                                                    |
+| Backend     | `HOST`                          | `127.0.0.1`                                                      |
+| Backend     | `PORT`                          | `3001`                                                           |
+| Backend     | `WEB_ORIGIN`                    | `http://127.0.0.1:5173`                                          |
+| Backend     | `DATABASE_URL`                  | Required outside test mode; no default                           |
+| Backend     | `SUPABASE_URL`                  | Hosted project HTTPS URL; required when starting with a database |
+| Backend     | `DEMO_STAFF_AUTH_USER_ID`       | Optional UUID; required by demo provisioning/assignment commands |
+| Backend     | `DEMO_STAFF_STORE_CODE`         | Optional existing store code; required by demo assignment        |
+| Frontend    | `VITE_API_URL`                  | `http://127.0.0.1:3001`                                          |
+| Frontend    | `VITE_SUPABASE_URL`             | Same hosted project URL as the backend                           |
+| Frontend    | `VITE_SUPABASE_PUBLISHABLE_KEY` | Project publishable key beginning `sb_publishable_`              |
 
-Backend settings are validated at startup. `VITE_API_URL` is validated in the frontend. Variables prefixed with `VITE_` are exposed to browser code; never put database credentials or privileged keys there. Local `.env` files are ignored by Git; examples contain public settings and placeholders only.
+Backend settings are validated at startup. API and Auth settings are validated in the frontend. Invalid Auth configuration leaves the shared client unavailable and produces a configuration message when the sign-in form renders. Variables prefixed with `VITE_` are exposed to browser code; never put database credentials, secret API keys, or legacy `service_role` keys there. Normal application startup does not require a Supabase secret key. Local `.env` files are ignored by Git; examples contain public settings and placeholders only.
 
 ### Local databases
 
@@ -173,15 +186,51 @@ Development data persists in the `devicecare-dev-data` named volume. Test data i
 
 Prisma connectivity, migration application, Store seeding, and database integration tests have been checked as described in [verification status](#verification-status). Successful startup does not establish ongoing database readiness: `/api/health` deliberately reports `database: "not_checked"`.
 
-These containers provide local PostgreSQL only, without Supabase Auth or Storage. Deployed Supabase resources remain unconfigured and will be managed separately. Prisma migrations are the source of truth for application-owned tables, including custom SQL check constraints that cannot be represented directly in the Prisma 7 schema.
+These containers provide local PostgreSQL only, without Supabase Auth or Storage. Authentication uses the separately configured hosted development Supabase project. Application tables remain local; hosted application PostgreSQL and private Storage have not been configured for DeviceCare. Prisma migrations are the source of truth for application-owned tables, including custom SQL check constraints that cannot be represented directly in the Prisma 7 schema. Auth and Storage configuration are managed separately.
 
 ### Migrations and seed data
 
-The repository contains nine migrations, covering stores, staff profiles, store assignments, devices, purchases, claims, assessments, decisions, and claim history. Foreign keys, unique constraints, and custom checks enforce the tested row-level rules. Those constraints do not implement permission checks or workflow transitions.
+The repository contains ten migrations: nine establish the core model, and the tenth adds required staff roles and inactive-by-default profiles. Foreign keys, unique constraints, and custom checks enforce the tested row-level rules. Those constraints do not implement business permission checks or workflow transitions.
 
 For a future schema change, generate draft SQL for review with `prisma migrate dev --name <descriptive_name> --create-only` through the backend workspace. Replace `<descriptive_name>` with a short description of the change. Add any required custom SQL before applying the draft. Preserve migrations already applied to a database. Prisma 7 requires a separate `prisma generate` after schema changes; migration application does not regenerate the client automatically.
 
-The development seed is restricted to the agreed local development target. It upserts `KL001` (DeviceCare Demo Central) and `PG001` (DeviceCare Demo North), preserving their IDs and restoring their fictional names on rerun. It creates no staff profiles, devices, purchases, claims, or Supabase Auth accounts. Demo account creation will be a separate operation when authentication is implemented.
+The development Store seed is restricted to the agreed local development target. It upserts `KL001` (DeviceCare Demo Central) and `PG001` (DeviceCare Demo North), preserving their IDs and restoring their fictional names on rerun. The `seed` command creates no staff profiles, devices, purchases, claims, or Supabase Auth accounts. Demo Auth-account creation and local profile/assignment provisioning are separate operations.
+
+## Supabase Auth and fictional demo staff
+
+Use a hosted development Supabase project. In its Dashboard:
+
+1. Disable public sign-up in the Auth provider settings. DeviceCare has no public registration flow.
+2. Confirm its JWT signing key uses ECC P-256 / ES256. The backend intentionally accepts only ES256. Other signing algorithms require an intentional configuration change and verification.
+3. Copy the project URL and publishable key from the Connect dialog or API Keys settings into the ignored environment files. Set `SUPABASE_URL` in `apps/api/.env`, and `VITE_SUPABASE_URL` plus `VITE_SUPABASE_PUBLISHABLE_KEY` in `apps/web/.env`. The URLs must identify the same project.
+4. In the Data API integration overview, turn **Enable Data API** off. Application data goes through NestJS and Prisma, rather than generated database REST endpoints. Auth remains in use. Recheck direct application-table restrictions before deploying those tables to hosted PostgreSQL.
+5. Under **Authentication > Users**, create a fictional account, for example `store.staff@example.com`, with a unique development password. Enable automatic confirmation for that demo user; use account creation rather than an email invitation. Store the password in a password manager, not source files. The fictional address cannot receive recovery email.
+
+Copy that account's User UID into the ignored backend configuration and choose an existing seeded store:
+
+```dotenv
+DEMO_STAFF_AUTH_USER_ID=YOUR_AUTH_USER_UUID
+DEMO_STAFF_STORE_CODE=KL001
+```
+
+The Auth UID identifies the Supabase user; it is distinct from `StaffProfile.id`. With the local development database running, migrations applied, and Store seed completed, run from the repository root:
+
+```powershell
+npm.cmd run provision:demo-staff -w @devicecare/api
+npm.cmd run assign:demo-staff-store -w @devicecare/api
+```
+
+Both commands build before executing and reject configurations outside development mode or the agreed `127.0.0.1:55432/devicecare_dev` target. Provisioning requires the Auth UID; assignment requires both the UID and store code. They do not create Auth accounts or require a Supabase secret key.
+
+- Profile provisioning creates active `STORE_STAFF` named `Fictional Store Staff` only if the Auth UID has no profile. Repeating it preserves an existing profile's role, activation, name, and identity.
+- Store assignment requires an existing profile and store. It upserts their assignment, preserves the original assignment timestamp on rerun, and does not remove other assignments or change role/activation.
+- These are guarded development tools, not staff-management APIs or an initial Admin provisioning feature.
+
+Restart the development processes after environment changes. Sign in at `http://127.0.0.1:5173`; the authentication panel should show the server-resolved staff ID, `STORE_STAFF`, and one assigned store. Sign out, refresh to confirm the session is cleared, and sign back in to reload access.
+
+The browser sends its Supabase access token to `GET /api/auth/me`. NestJS verifies the token and loads an active profile with current store assignments. Invalid tokens return 401; missing/inactive profiles return 403; token-verification dependency failures return 503. Staff lookup failures remain internal errors. Being authenticated does not grant access to future business operations; see [permissions](docs/permissions.md).
+
+Sign-out uses `scope: 'local'` for the current session. It clears local session state; existing JWT access tokens remain valid until expiration. Server-side activation checks still run on each protected request. Password recovery through a real inbox and initial Admin/staff-management flows are not implemented.
 
 ## Development checks
 
@@ -228,9 +277,24 @@ Stopping `db-test` clears its temporary storage; the next run initialises Postgr
 
 To apply formatting across the repository, run `npm.cmd run format`. VS Code workspace settings also enable formatting on save when the Prettier extension (`esbenp.prettier-vscode`) is installed.
 
+### Browser authentication tests
+
+From the repository root, install Playwright's matching Chromium binary and run the tests:
+
+```powershell
+npx.cmd playwright install chromium
+npx.cmd playwright test
+```
+
+Playwright starts a separate Vite frontend at `http://127.0.0.1:5174` and stops it after the run. Port 5174 must be available; it does not reuse an existing server. No running NestJS server, database, real demo account, or Supabase secret key is needed.
+
+The test server overrides the frontend settings with a fictional Supabase project, fictional publishable key, and API address `http://127.0.0.1:3002`. Fixtures intercept Auth and API requests, allow the local test frontend, and abort unexpected requests. Each test gets a fresh browser context. Fictional tokens have no real signature and are never evidence of backend verification.
+
+The suite covers sign-in validation and failure recovery, pending submissions, bearer-token forwarding, restored sessions and refreshed permissions, staff API denials/outages/malformed responses, local sign-out, and delayed responses after sign-out. It verifies browser behaviour with mocked dependencies. Live Supabase, NestJS token verification, and real database behaviour are checked separately. Generated `test-results/` and `playwright-report/` output is ignored by Git.
+
 ## Verification status
 
-Recorded during Milestones 1 and 2:
+Historical checks recorded during Milestones 1 and 2:
 
 - TypeScript checks and ESLint passed; the assistant ran these checks during code review.
 - The default suite was last run by the assistant with four suites and 18 tests passing, covering health, configuration, startup requirements, and the test-target guard.
@@ -245,15 +309,41 @@ Recorded during Milestones 1 and 2:
 - The developer reported rebuilding the empty disposable test database, applying all nine migrations, and passing all 94 database tests.
 - The developer reported the development database in sync after applying the ClaimHistory migration.
 
-These results describe the checked revisions, not a guarantee for subsequent changes. A clean dependency installation from the lockfile has not yet been verified in this walkthrough. Rebuilding the disposable database verifies migration replay and the tested Store seed function; it is not a complete fresh-machine setup or deployed Supabase verification. Formatting and lint checks have passed on the individual files changed by the assistant; the last reported repository-wide formatting and frontend production-build checks predate later model work.
+Additional checks recorded during Milestone 3, before the final repository-wide checkpoint:
+
+- The assistant ran the default Jest/Supertest suite with **11 suites and 174 tests passing**, including token verification, staff resolution, module wiring, guard failures, and the protected HTTP endpoint.
+- The assistant ran the isolated PostgreSQL suite with **8 suites and 116 tests passing**, including staff access fields and repeatable profile/store-assignment provisioning. All ten migrations were replayed successfully during an earlier database run; the latest run reported no pending migrations.
+- The assistant ran **20 Chromium browser tests successfully** using mocked Auth/API responses, and checked browser test/config TypeScript, ESLint, and formatting. The first sandboxed browser run hung during shutdown; runs outside the sandbox completed cleanly.
+- The developer verified live Supabase sign-in and session restoration, a missing-profile denial, active staff access with zero stores, and then one store after assignment. The developer also verified sign-out, remaining signed out across refresh, and signing back in with restored staff access.
+- The developer confirmed the hosted development project's Data API setting is disabled and Auth still works. The `/rest/v1/` OpenAPI-root response requiring a secret key does not prove table-access restrictions; direct hosted application-table access remains unverified.
+
+### Milestone 3 authentication foundation checkpoint — 1 December 2026
+
+The developer reported the following repository-wide checks passing after formatting cleanup:
+
+| Check                                          | Reported result                         |
+| ---------------------------------------------- | --------------------------------------- |
+| `npm.cmd run format:check`                     | Passed                                  |
+| `npm.cmd run lint`                             | Passed                                  |
+| `npm.cmd run typecheck`                        | Passed for both applications            |
+| `npm.cmd run build`                            | Passed for both applications            |
+| `npm.cmd test`                                 | 174 backend Jest/Supertest tests passed |
+| `npm.cmd run test:database -w @devicecare/api` | 116 PostgreSQL integration tests passed |
+| `npx.cmd playwright test`                      | 20 Chromium browser tests passed        |
+
+The frontend production build emitted a non-blocking bundle-size advisory: one minified JavaScript chunk was **568.60 kB**, above Vite's 500 kB warning threshold, with a gzip size of **164.15 kB**. The build completed successfully; bundle optimisation remains a future performance review item.
+
+Together with the separately recorded live walkthrough, this checkpoint verifies the authentication foundation. The browser suite uses fictional sessions and mocked Auth/API responses; it does not independently verify live Supabase integration. The live sign-in, staff-access, and sign-out results were manually verified and reported by the developer.
+
+These results describe the checked revisions, not a guarantee for subsequent changes. A clean dependency installation from the lockfile has not yet been verified in this walkthrough. Rebuilding the disposable database verifies migration replay and the tested seed behaviour; it is not a complete fresh-machine setup or deployed Supabase verification. Business-operation permissions, cross-store claim access, and direct access to hosted application tables remain outside the completed authentication checkpoint.
 
 ## Planned work and limitations
 
-The next milestone covers authentication and server-side permissions, followed by one complete claim journey, private attachments, operational dashboards, reliable n8n automation, staff-triggered AI drafts with human review, hardening, and deployment.
+The Milestone 3 authentication foundation checkpoint passed on **1 December 2026**, based on the developer-reported repository-wide checks and test results above. Next comes one complete claim journey with operation-specific permissions, followed by private attachments, operational dashboards, reliable n8n automation, staff-triggered AI drafts with human review, hardening, and deployment.
 
 The core schema and database tests are implemented. Business endpoints/screens, role permissions, cross-store access enforcement, eligibility calculations, serial normalisation, status transitions, concurrency enforcement, and automatic append-only audit recording remain unimplemented. The history table can store records but does not automatically record changes or prevent edits; the version columns do not enforce optimistic concurrency by themselves. Assessment/decision finality also needs application enforcement.
 
-Supabase Auth and Storage, n8n, an LLM provider, Playwright journeys, application Docker builds, CI, and deployment remain unconfigured or unverified. There are no real refunds, payments, or customer messages.
+Hosted application PostgreSQL, private Storage, n8n, an LLM provider, application Docker builds, CI, and deployment remain unconfigured or unverified. Supabase Auth and mocked browser authentication tests are implemented; complete claim-journey Playwright coverage awaits those features. Initial Admin provisioning and staff-management screens/APIs remain unimplemented. There are no real refunds, payments, or customer messages.
 
 ## AI assistance
 

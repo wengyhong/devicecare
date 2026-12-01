@@ -32,3 +32,45 @@ describe('Database environment configuration', () => {
     ).toThrow(new Error('Invalid environment configuration: DATABASE_URL'));
   });
 });
+
+describe('Supabase environment configuration', () => {
+  it.each([
+    'https://exampleproject.supabase.co',
+    'https://exampleproject.supabase.co/',
+  ])('normalises project URL %s', (supabaseUrl) => {
+    const environment = readEnvironment({
+      SUPABASE_URL: supabaseUrl,
+    });
+
+    expect(environment.SUPABASE_URL).toBe('https://exampleproject.supabase.co');
+  });
+
+  it('allows omission for commands that do not use Supabase', () => {
+    expect(readEnvironment({}).SUPABASE_URL).toBeUndefined();
+  });
+
+  it.each([
+    '',
+    'not-a-url',
+    'http://exampleproject.supabase.co',
+    'https://example.invalid',
+    'https://user:NOT_A_REAL_SECRET@exampleproject.supabase.co',
+    'https://exampleproject.supabase.co:8443',
+    'https://exampleproject.supabase.co/auth/v1',
+    'https://exampleproject.supabase.co?example=value',
+    'https://exampleproject.supabase.co#fragment',
+    'https://exampleproject.supabase.co.evil.invalid',
+    'https://nested.exampleproject.supabase.co',
+    'https://supabase.co',
+    'https://exampleproject.supabase.co//',
+    ' https://exampleproject.supabase.co',
+    'https://exampleproject.supabase.co ',
+  ])(
+    'rejects invalid project URL %j without exposing its value',
+    (supabaseUrl) => {
+      expect(() => readEnvironment({ SUPABASE_URL: supabaseUrl })).toThrow(
+        new Error('Invalid environment configuration: SUPABASE_URL'),
+      );
+    },
+  );
+});

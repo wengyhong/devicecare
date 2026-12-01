@@ -8,9 +8,14 @@ export async function createApp(environment: Environment) {
     throw new Error('Database URL is required to start the application');
   }
 
-  const rootModule = environment.DATABASE_URL
-    ? AppModule.register(environment.DATABASE_URL)
-    : AppModule;
+  if (environment.DATABASE_URL && !environment.SUPABASE_URL) {
+    throw new Error('Supabase URL is required to start the application');
+  }
+
+  const rootModule =
+    environment.DATABASE_URL && environment.SUPABASE_URL
+      ? AppModule.register(environment.DATABASE_URL, environment.SUPABASE_URL)
+      : AppModule;
   const app = await NestFactory.create(rootModule, {
     logger: environment.NODE_ENV === 'test' ? false : ['log', 'warn', 'error'],
   });

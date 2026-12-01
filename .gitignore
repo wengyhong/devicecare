@@ -10,3 +10,5 @@ coverage/
 test-results/
 playwright-report/
 /apps/api/src/generated/prisma/
+/test-results/
+/playwright-report/
