@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --runInBand",
     "seed": "npm run build && node dist/src/database/seed.js",
-    "test:database": "npm run build && node dist/test/prepare-database.js && node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.database.config.js --runInBand"
+    "test:database": "npm run build && node dist/test/prepare-database.js && node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.database.config.js --runInBand",
+    "provision:demo-staff": "npm run build && node dist/src/database/provision-demo-staff.js",
+    "assign:demo-staff-store": "npm run build && node dist/src/database/assign-demo-staff-store.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.2",
@@ -20,6 +22,7 @@
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "dotenv": "^17.2.3",
+    "jose": "6.2.18",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "^4.1.13"

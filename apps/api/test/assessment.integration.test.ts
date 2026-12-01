@@ -10,7 +10,11 @@ import {
 } from '@jest/globals';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
-import { ClaimStatus, ClaimType } from '../src/generated/prisma/enums.js';
+import {
+  ClaimStatus,
+  ClaimType,
+  StaffRole,
+} from '../src/generated/prisma/enums.js';
 import { loadTestDatabaseUrl } from './helpers/test-database.js';
 
 describe('Assessment database behaviour', () => {
@@ -69,6 +73,7 @@ describe('Assessment database behaviour', () => {
       data: {
         authUserId: randomUUID(),
         displayName: 'Fictional Assessment Submitter',
+        role: StaffRole.STORE_STAFF,
       },
     });
     staffIds.push(submitter.id);
@@ -78,6 +83,7 @@ describe('Assessment database behaviour', () => {
       data: {
         authUserId: randomUUID(),
         displayName: 'Fictional Assessment Author',
+        role: StaffRole.WAREHOUSE_STAFF,
       },
     });
     staffIds.push(assessor.id);
@@ -169,6 +175,7 @@ describe('Assessment database behaviour', () => {
       data: {
         authUserId: randomUUID(),
         displayName: 'Fictional Alternative Assessor',
+        role: StaffRole.WAREHOUSE_STAFF,
       },
     });
     staffIds.push(otherAssessor.id);

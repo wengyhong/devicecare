@@ -7,6 +7,7 @@ export class DatabaseModule {
   static register(databaseUrl: string): DynamicModule {
     return {
       module: DatabaseModule,
+      global: true,
       providers: [
         {
           provide: PrismaService,

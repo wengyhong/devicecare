@@ -14,6 +14,7 @@ import {
   ClaimHistoryAction,
   ClaimStatus,
   ClaimType,
+  StaffRole,
 } from '../src/generated/prisma/enums.js';
 import { loadTestDatabaseUrl } from './helpers/test-database.js';
 
@@ -81,6 +82,7 @@ describe('ClaimHistory database behaviour', () => {
       data: {
         authUserId: randomUUID(),
         displayName: 'Fictional History Submitter',
+        role: StaffRole.STORE_STAFF,
       },
     });
     staffIds.push(submitter.id);
@@ -89,6 +91,7 @@ describe('ClaimHistory database behaviour', () => {
       data: {
         authUserId: randomUUID(),
         displayName: 'Fictional History Actor',
+        role: StaffRole.ADMIN,
       },
     });
     staffIds.push(anotherActor.id);
