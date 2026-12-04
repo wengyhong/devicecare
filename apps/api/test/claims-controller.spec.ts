@@ -62,6 +62,8 @@ describe('ClaimsController', () => {
     updatedAt: claim.updatedAt,
     resolvedAt: null,
     assignedAssessor: null,
+    decision: null,
+    history: [],
     assessment: null,
     purchaseRecord: {
       id: input.purchaseRecordId,
@@ -125,6 +127,8 @@ describe('ClaimsController', () => {
         updatedAt: '2026-12-03T04:00:00.000Z',
         resolvedAt: null,
         assignedAssessor: null,
+        decision: null,
+        completion: null,
         assessment: null,
         purchase: {
           id: input.purchaseRecordId,
@@ -142,6 +146,55 @@ describe('ClaimsController', () => {
       expect(findDetails).toHaveBeenCalledWith(claim.id, staff);
     });
 
+    it('maps completion notes and public actor fields from the saved event', async () => {
+      const completedAt = new Date('2026-12-04T12:00:00.123+08:00');
+      findDetails.mockResolvedValue({
+        ...details,
+        history: [
+          {
+            changes: {
+              completionDetails: 'Fictional repair complete.\nDevice tested.',
+              decisionId: 'internal-reference',
+            },
+            createdAt: completedAt,
+            actor: {
+              id: staff.staffId,
+              displayName: 'Fictional Completer',
+              authUserId: 'private-identity',
+            } as { id: string; displayName: string },
+          },
+        ],
+      });
+      const result = await controller.findDetails(claim.id, {
+        staff,
+      } as StaffRequest);
+      expect(result.completion).toEqual({
+        completionDetails: 'Fictional repair complete.\nDevice tested.',
+        completedAt: '2026-12-04T04:00:00.123Z',
+        completedBy: { id: staff.staffId, displayName: 'Fictional Completer' },
+      });
+      expect(result).not.toHaveProperty('history');
+    });
+
+    it.each([null, {}, { completionDetails: '' }, { completionDetails: 123 }])(
+      'rejects malformed persisted completion changes %j rather than inventing notes',
+      async (changes) => {
+        findDetails.mockResolvedValue({
+          ...details,
+          history: [
+            {
+              changes,
+              createdAt: new Date(),
+              actor: { id: staff.staffId, displayName: 'Fictional Completer' },
+            },
+          ],
+        });
+        await expect(
+          controller.findDetails(claim.id, { staff } as StaffRequest),
+        ).rejects.toThrow();
+      },
+    );
+
     it('returns only the current assessor ID and display name', async () => {
       const assessor = {
         id: staff.staffId,
@@ -158,6 +211,35 @@ describe('ClaimsController', () => {
         displayName: 'Fictional Assessor',
       });
     });
+
+    it.each(['REPAIR', 'REPLACEMENT', 'REJECTION'] as const)(
+      'maps a saved %s decision without private staff fields',
+      async (outcome) => {
+        const decision = {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          outcome,
+          rejectionReason:
+            outcome === 'REJECTION' ? 'Fictional rejection reason.' : null,
+          createdAt: new Date('2026-12-04T12:00:00.123+08:00'),
+          decidedBy: {
+            id: staff.staffId,
+            displayName: 'Fictional Admin',
+            authUserId: 'private-auth-identity',
+          },
+        };
+        findDetails.mockResolvedValue({ ...details, decision });
+        const result = await controller.findDetails(claim.id, {
+          staff,
+        } as StaffRequest);
+        expect(result.decision).toEqual({
+          id: decision.id,
+          outcome,
+          rejectionReason: decision.rejectionReason,
+          createdAt: '2026-12-04T04:00:00.123Z',
+          decidedBy: { id: staff.staffId, displayName: 'Fictional Admin' },
+        });
+      },
+    );
 
     it('maps saved assessment findings, recorded assessor and UTC completion time without private fields', async () => {
       const assessment = {

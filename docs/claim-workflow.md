@@ -1,6 +1,6 @@
 # Claim workflow
 
-This document defines the first-release workflow for DeviceCare's fictional returns and warranty process. Claim models, submission with initial audit history, scoped list/detail/history reads, admin assessor-directory/assignment, and assessment start/completion are implemented in the API and frontend. Saved assessments are displayed read-only in claim details. Decision, resolution, and their remaining transition/concurrency enforcement await implementation and verification.
+This document defines the implemented first-release workflow. Registration, claim submission, scoped reads, assignment, assessment, decisions, and repair/replacement completion are implemented. Read-only saved work appears in claim details. See [the Milestone 4 closing review](milestone-4.md) for verification evidence and limitations.
 
 ## Status and decision
 
@@ -38,7 +38,7 @@ Only the transitions listed above are allowed. No other skips, backward moves, o
 
 ## Assessor assignment
 
-These first-release rules are implemented in the assignment service and API. Service/HTTP tests cover the request boundary, while PostgreSQL tests verify assignment history, rollback on history failure, and competing writes. The assignment frontend is covered by mocked browser tests, including reassignment with the refreshed claim version and current-assessor display. The developer confirmed live warehouse access to the assigned claim, its current assessor and assignment history, and absence of admin assignment controls. The full assessment/decision/resolution walkthrough remains pending.
+These first-release rules are implemented in the assignment service and API. Service/HTTP tests cover the request boundary, while PostgreSQL tests verify assignment history, rollback on history failure, and competing writes. The assignment frontend is covered by mocked browser tests, including reassignment with the refreshed claim version and current-assessor display. The developer confirmed live warehouse access to the assigned claim, its current assessor and assignment history, and absence of admin assignment controls. The developer subsequently confirmed assessment, decisions, and all resolution paths live; see the closing review for evidence boundaries.
 
 - Only admins can assign or reassign an assessor.
 - The target must be active warehouse staff.
@@ -71,9 +71,13 @@ Backend tests cover the request schema, permission checks, transaction orchestra
 - Claim details return the saved assessment or `null`. The read-only Assessment section shows findings with preserved line breaks, the recorded assessor's current display name, and completion time displayed locally from its stored UTC timestamp. It reads the Assessment record rather than reconstructing findings from audit history. Staff names are joined from current profiles; assessor IDs preserve attribution.
 - Assessment details inherit the owning claim's permission scope. Private Auth identities are not returned. Findings and names are rendered as escaped text. Inactive assessor profiles remain attributable in the read-only record; activation is enforced separately for callers and new work.
 
-Backend/HTTP tests cover validation, permissions, response mapping, and errors. PostgreSQL tests verify three-write rollback, competing completions, saved-assessment reads, and cross-store denial. Mocked browser tests cover request/form behaviour, visibility, refreshed saved findings, escaped text, and UTC/local-time display. The developer confirmed live completion, Decision Pending status, the read-only assessment, completion history, and persistence after reloading. The full decision/resolution journey remains unverified.
+Backend/HTTP tests cover validation, permissions, response mapping, and errors. PostgreSQL tests verify three-write rollback, competing completions, saved-assessment reads, and cross-store denial. Mocked browser tests cover request/form behaviour, visibility, refreshed saved findings, escaped text, and UTC/local-time display. The developer confirmed live completion, Decision Pending status, the read-only assessment, completion history, and persistence after reloading. The developer subsequently confirmed decision and resolution paths live.
 
 ## Journey checks
+
+Decision recording uses `POST /api/claims/:id/decision` (201), with the current version and outcome. Repair/replacement enter Action In Progress; rejection requires a trimmed 1–2,000 character reason and resolves immediately. Only Admin may decide.
+
+Action completion uses `PATCH /api/claims/:id/action/complete` (200), with the current version and trimmed, nonempty completion details of at most 4,000 characters. Only Admin or the assigned warehouse staff member may complete repair/replacement work. It resolves the claim and appends `ACTION_COMPLETED` history in the same transaction. Completion notes are stored once in that event and projected into the read-only claim-details section. Resolved claims cannot transition again.
 
 | Outcome     | Complete path                                                             | Final information                                                  |
 | ----------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -81,4 +85,4 @@ Backend/HTTP tests cover validation, permissions, response mapping, and errors. 
 | Replacement | Submitted → Assessment → Decision Pending → Action In Progress → Resolved | Assessment, replacement decision, completion details, and history. |
 | Rejection   | Submitted → Assessment → Decision Pending → Resolved                      | Assessment, rejection decision, rejection reason, and history.     |
 
-These paths were reviewed against the transition table. They have not yet been verified through application tests. See [the core data model](data-model.md) for entity responsibilities and date/time conventions. The fictional [sample policy](sample-policy.md) defines eligibility durations and boundaries; server-side eligibility checks remain to be implemented and verified.
+These paths are covered by application transaction/HTTP tests and developer-reported live checks. Browser feature tests use mocked services; a real-service Playwright journey remains unverified. See [the core data model](data-model.md) for entity responsibilities and date/time conventions. The fictional [sample policy](sample-policy.md) defines eligibility durations and boundaries; server-side eligibility checks and boundary tests are implemented.

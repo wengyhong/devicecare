@@ -247,7 +247,9 @@ test('removes assignment controls when a refreshed claim has entered assessment'
     route.fulfill({ json: { ...claim, version: 2, status: 'ASSESSMENT' } });
   await details(page).getByRole('button', { name: 'Refresh details' }).click();
   await expect(
-    details(page).getByText('Assessment', { exact: true }),
+    details(page)
+      .locator(':scope > dl')
+      .getByText('Assessment', { exact: true }),
   ).toBeVisible();
   await expect(form(page)).toHaveCount(0);
   expect(services.assignmentCalls).toEqual([]);

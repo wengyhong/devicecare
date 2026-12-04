@@ -82,6 +82,8 @@ export const fictionalClaimDetails = {
   updatedAt: fictionalCreatedClaim.createdAt,
   resolvedAt: null,
   assignedAssessor: null,
+  decision: null,
+  completion: null,
   assessment: null,
   purchase: {
     id: fictionalRegisteredDevice.purchase.id,
@@ -121,6 +123,22 @@ export const fictionalClaimHistory = [
 ];
 
 export type MockServices = {
+  completeAction: Handler;
+  actionCompletionCalls: {
+    url: string;
+    method: string;
+    authorization: string | undefined;
+    contentType: string | undefined;
+    body: unknown;
+  }[];
+  recordDecision: Handler;
+  decisionCalls: {
+    url: string;
+    method: string;
+    authorization: string | undefined;
+    contentType: string | undefined;
+    body: unknown;
+  }[];
   completeAssessment: Handler;
   assessmentCompletionCalls: {
     url: string;
@@ -238,6 +256,10 @@ export const test = base.extend<{ services: MockServices }>({
     async ({ page }, use) => {
       const session = createFictionalSession();
       const services: MockServices = {
+        completeAction: (route) => route.fulfill({ status: 500 }),
+        actionCompletionCalls: [],
+        recordDecision: (route) => route.fulfill({ status: 500 }),
+        decisionCalls: [],
         completeAssessment: (route) => route.fulfill({ status: 500 }),
         assessmentCompletionCalls: [],
         beginAssessment: (route) => route.fulfill({ status: 500 }),
@@ -385,6 +407,40 @@ export const test = base.extend<{ services: MockServices }>({
             body: request.postDataJSON(),
           });
           await services.completeAssessment(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          url.pathname.startsWith('/api/claims/') &&
+          url.pathname.endsWith('/decision') &&
+          url.pathname.split('/').length === 5 &&
+          request.method() === 'POST'
+        ) {
+          services.decisionCalls.push({
+            url: request.url(),
+            method: request.method(),
+            authorization: request.headers().authorization,
+            contentType: request.headers()['content-type'],
+            body: request.postDataJSON(),
+          });
+          await services.recordDecision(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          url.pathname.startsWith('/api/claims/') &&
+          url.pathname.endsWith('/action/complete') &&
+          url.pathname.split('/').length === 6 &&
+          request.method() === 'PATCH'
+        ) {
+          services.actionCompletionCalls.push({
+            url: request.url(),
+            method: request.method(),
+            authorization: request.headers().authorization,
+            contentType: request.headers()['content-type'],
+            body: request.postDataJSON(),
+          });
+          await services.completeAction(route);
           return;
         }
         if (url.origin === apiOrigin && url.pathname === '/api/health') {

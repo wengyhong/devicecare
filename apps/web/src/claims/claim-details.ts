@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { claimSummarySchema } from './claim-list';
 import { assignableAssessorSchema } from './assignable-assessors';
 import { assessmentSchema } from './completed-assessment';
+import { claimDecisionSchema } from './claim-decision';
 
 export const claimDetailsSchema = z.object({
   id: z.uuid(),
@@ -13,6 +14,18 @@ export const claimDetailsSchema = z.object({
   updatedAt: z.iso.datetime(),
   resolvedAt: z.iso.datetime().nullable(),
   assignedAssessor: assignableAssessorSchema.nullable(),
+  decision: claimDecisionSchema.nullable(),
+  completion: z
+    .object({
+      completionDetails: z
+        .string()
+        .min(1)
+        .max(4000)
+        .refine((value) => value.trim().length > 0),
+      completedAt: z.iso.datetime(),
+      completedBy: assignableAssessorSchema,
+    })
+    .nullable(),
   assessment: assessmentSchema
     .extend({ assessor: assignableAssessorSchema })
     .nullable(),

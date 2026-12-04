@@ -66,6 +66,6 @@ An eligible claim type permits submission for assessment, subject to authenticat
 
 The first release does not perform real refunds, payments, or customer-message delivery. AI does not decide eligibility or claim outcomes.
 
-## Required verification when implemented
+## Implemented verification
 
-Tests must cover the purchase date, last eligible date, following date, evaluation before purchase, configurable return duration, independent return and warranty results, month-end clamping, leap years, multi-month addition, and business midnight in Asia/Kuala_Lumpur. These are planned checks, not claims that the policy is currently enforced.
+Tests must cover the purchase date, last eligible date, following date, evaluation before purchase, configurable return duration, independent return and warranty results, month-end clamping, leap years, multi-month addition, and business midnight in Asia/Kuala_Lumpur. These cases are covered by automated policy tests, and claim submission enforces the configured server-side rules. Eligibility permits assessment; it does not determine a final decision.

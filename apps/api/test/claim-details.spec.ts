@@ -16,6 +16,7 @@ import { RETURN_WINDOW_DAYS } from '../src/claims/claim-policy.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import {
   ClaimStatus,
+  ClaimHistoryAction,
   ClaimType,
   StaffRole,
 } from '../src/generated/prisma/enums.js';
@@ -38,6 +39,8 @@ describe('Claim detail lookup', () => {
     updatedAt: timestamp,
     resolvedAt: null,
     assignedAssessor: null,
+    decision: null,
+    history: [],
     assessment: null,
     purchaseRecord: {
       id: '44444444-4444-4444-8444-444444444444',
@@ -93,6 +96,25 @@ describe('Claim detail lookup', () => {
         updatedAt: true,
         resolvedAt: true,
         assignedAssessor: { select: { id: true, displayName: true } },
+        history: {
+          where: { action: ClaimHistoryAction.ACTION_COMPLETED },
+          orderBy: { claimVersion: 'desc' },
+          take: 1,
+          select: {
+            changes: true,
+            createdAt: true,
+            actor: { select: { id: true, displayName: true } },
+          },
+        },
+        decision: {
+          select: {
+            id: true,
+            outcome: true,
+            rejectionReason: true,
+            createdAt: true,
+            decidedBy: { select: { id: true, displayName: true } },
+          },
+        },
         assessment: {
           select: {
             id: true,

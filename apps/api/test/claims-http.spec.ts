@@ -93,6 +93,8 @@ describe('Claims HTTP endpoints', () => {
     updatedAt: timestamp,
     resolvedAt: null as Date | null,
     assignedAssessor: null as { id: string; displayName: string } | null,
+    decision: null,
+    history: [],
     assessment: null as {
       id: string;
       assessorId: string;
@@ -184,6 +186,34 @@ describe('Claims HTTP endpoints', () => {
     return request(app!.getHttpServer()).post('/api/claims');
   }
 
+  describe('Append-only application history boundary', () => {
+    it.each([
+      { method: 'post', suffix: '/history' },
+      { method: 'patch', suffix: '/history' },
+      { method: 'delete', suffix: '/history' },
+      {
+        method: 'patch',
+        suffix: '/history/99999999-9999-4999-8999-999999999999',
+      },
+      {
+        method: 'delete',
+        suffix: '/history/99999999-9999-4999-8999-999999999999',
+      },
+    ] as const)(
+      'does not expose $method $suffix even to admins',
+      async ({ method, suffix }) => {
+        findStaff.mockResolvedValue({ ...profile, role: StaffRole.ADMIN });
+        const client = request(app!.getHttpServer());
+        await client[method](`/api/claims/${saved.id}${suffix}`)
+          .set('Authorization', 'Bearer fictional-token')
+          .send({ changes: { forged: true }, actorId: profile.id })
+          .expect(404);
+        expect(create).not.toHaveBeenCalled();
+        expect(transaction).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('GET /api/claims/:id', () => {
     function get(id = saved.id) {
       return request(app!.getHttpServer()).get(`/api/claims/${id}`);
@@ -203,6 +233,8 @@ describe('Claims HTTP endpoints', () => {
         updatedAt: '2026-12-03T04:00:00.000Z',
         resolvedAt: null,
         assignedAssessor: null,
+        decision: null,
+        completion: null,
         assessment: null,
         purchase: {
           id: purchaseId,

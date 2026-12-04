@@ -22,6 +22,11 @@ import { beginAssessmentSchema } from './begin-assessment.schema.js';
 import type { BeginAssessmentInput } from './begin-assessment.schema.js';
 import { completeAssessmentSchema } from './complete-assessment.schema.js';
 import type { CompleteAssessmentInput } from './complete-assessment.schema.js';
+import { recordDecisionSchema } from './record-decision.schema.js';
+import type { RecordDecisionInput } from './record-decision.schema.js';
+import { completeActionSchema } from './complete-action.schema.js';
+import type { CompleteActionInput } from './complete-action.schema.js';
+import { z } from 'zod';
 import {
   AssignAssessorInput,
   assignAssessorSchema,
@@ -122,16 +127,46 @@ export class ClaimsController {
       claimId,
       request.staff,
     );
+    const completionEvent = response.history[0];
+    const completion =
+      completionEvent === undefined
+        ? null
+        : {
+            completionDetails: z
+              .object({
+                completionDetails: completeActionSchema.shape.completionDetails,
+              })
+              .parse(completionEvent.changes).completionDetails,
+            completedAt: completionEvent.createdAt.toISOString(),
+            completedBy: {
+              id: completionEvent.actor.id,
+              displayName: completionEvent.actor.displayName,
+            },
+          };
 
     return {
       id: response.id,
       type: response.type,
       status: response.status,
       description: response.description,
+      completion,
       version: response.version,
       createdAt: response.createdAt.toISOString(),
       updatedAt: response.updatedAt.toISOString(),
       resolvedAt: response.resolvedAt?.toISOString() ?? null,
+      decision:
+        response.decision === null
+          ? null
+          : {
+              id: response.decision.id,
+              outcome: response.decision.outcome,
+              rejectionReason: response.decision.rejectionReason,
+              createdAt: response.decision.createdAt.toISOString(),
+              decidedBy: {
+                id: response.decision.decidedBy.id,
+                displayName: response.decision.decidedBy.displayName,
+              },
+            },
       assignedAssessor:
         response.assignedAssessor === null
           ? null
@@ -161,6 +196,55 @@ export class ClaimsController {
         device: response.purchaseRecord.device,
         store: response.purchaseRecord.store,
       },
+    };
+  }
+
+  @Post(':id/decision')
+  async recordDecision(
+    @Param('id', new ParseUUIDPipe()) claimId: string,
+    @Body(new ZodValidationPipe(recordDecisionSchema))
+    input: RecordDecisionInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+    const claim = await this.claimService.recordDecision(
+      claimId,
+      input,
+      request.staff,
+    );
+    return {
+      id: claim.id,
+      status: claim.status,
+      version: claim.version,
+      resolvedAt: claim.resolvedAt?.toISOString() ?? null,
+      decision: {
+        id: claim.decision.id,
+        outcome: claim.decision.outcome,
+        rejectionReason: claim.decision.rejectionReason,
+        decidedById: claim.decision.decidedById,
+        createdAt: claim.decision.createdAt.toISOString(),
+      },
+    };
+  }
+
+  @Patch(':id/action/complete')
+  async completeAction(
+    @Param('id', new ParseUUIDPipe()) claimId: string,
+    @Body(new ZodValidationPipe(completeActionSchema))
+    input: CompleteActionInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+    const claim = await this.claimService.completeAction(
+      claimId,
+      input,
+      request.staff,
+    );
+    return {
+      id: claim.id,
+      status: claim.status,
+      version: claim.version,
+      resolvedAt: claim.resolvedAt.toISOString(),
     };
   }
 

@@ -1,11 +1,15 @@
 # DeviceCare
 
-DeviceCare is a fictional retail returns and warranty portfolio application. The planned journey connects store staff, warehouse assessors, and support staff, from claim submission to resolution with a complete history. Branding, customers, devices, and policies are fictional.
+DeviceCare is a fictional retail returns and warranty portfolio application. The core journey connects store staff, warehouse assessors, admins, and support staff, from claim submission to resolution with a complete history. Branding, customers, devices, and policies are fictional.
 
 This is an AI-assisted learning project built incrementally by a C#/.NET developer learning TypeScript, React, and NestJS.
 
 ## Current functionality
 
+- Device/purchase registration, scoped serial lookup, and separate return/warranty eligibility checks.
+- Claim submission, filtered/paginated queues, details, and newest-first history.
+- Admin assessor assignment, warehouse assessment, Admin decisions, and authorised repair/replacement completion.
+- Read-only saved assessment, decision, and completion notes; transactional audit writes and optimistic concurrency.
 - React overview screen with a backend connection check and manual retry.
 - NestJS health endpoint at `GET /api/health`.
 - Supabase email/password sign-in, browser session restoration, and local-session sign-out.
@@ -20,9 +24,9 @@ This is an AI-assisted learning project built incrementally by a C#/.NET develop
 - Playwright authentication tests using fictional sessions and intercepted Auth/API responses.
 - TypeScript, ESLint, and Prettier configuration.
 
-The schema can store the core journey, but business endpoints and screens have not been implemented. Users cannot register or process claims through the application yet. The health endpoint reports `database: "not_checked"`: it is a liveness check, without a database query on each request.
+The core claim journey is implemented and has developer-reported live verification for repair, replacement, and rejection. See [the Milestone 4 closing review](docs/milestone-4.md) for current behaviour, API operations, evidence, and limitations. The health endpoint reports `database: "not_checked"`: it is a liveness check, without a database query on each request.
 
-See [the core data model](docs/data-model.md) for relationships and date/time conventions, [the claim workflow](docs/claim-workflow.md) for allowed status paths, and [the permission baseline](docs/permissions.md) for implemented authentication and planned business permissions. Audit timestamps are exchanged as UTC instants; purchase dates and eligibility business dates follow the documented calendar-date conventions.
+See [the core data model](docs/data-model.md) for relationships and date/time conventions, [the claim workflow](docs/claim-workflow.md) for allowed status paths, and [the permission baseline](docs/permissions.md) for implemented authentication and core business permissions. Audit timestamps are exchanged as UTC instants; purchase dates and eligibility business dates follow the documented calendar-date conventions.
 
 ## Prerequisites
 
@@ -387,15 +391,21 @@ Claim details now read the saved Assessment record and display findings, the rec
 
 The assistant verified **1,161 backend tests across 50 suites**, the complete **240 PostgreSQL tests across 11 suites**, and **101 targeted Chromium checks** for saved-assessment display, completion refresh, claim details, and detail-response validation with mocked services. API/frontend builds, frontend and browser-test type checks, ESLint on changed code/tests, and formatting checks passed. Earlier request-helper and standalone form checks also passed; this is not a full Playwright-suite checkpoint. The frontend bundle-size advisory remains non-blocking (619.55 kB minified JavaScript, 173.65 kB gzip). The developer confirmed live assessment start and disappearance of its button. The developer subsequently confirmed live completion, Decision Pending status, saved findings/assessor/time, completion history, and persistence after reloading.
 
+## Milestone 4 closing review
+
+The core claim journey is complete: registration, submission, assessment, decisions, and resolution. Repair and replacement require recorded action completion; rejection resolves immediately with a reason. Claim details show saved work, including completion notes derived from their audit event. The developer confirmed these paths live and persistence after reload.
+
+The closing review on **4 December 2026** passed **1,506 backend tests (58 suites)**, **264 PostgreSQL tests (11 suites)**, and the full **742 Chromium tests (32 files)**. App/browser-test type checks, repository lint, both production builds, changed-file formatting, and Git whitespace checks passed. Browser tests use mocked services; database tests use isolated local PostgreSQL. The frontend bundle-size advisory remains non-blocking.
+
+See [the closing review](docs/milestone-4.md) for the operation catalogue, transaction and permission boundaries, final automated verification, and explicit limitations. Earlier checkpoint sections above are historical snapshots; their pending-work statements describe the project at those checkpoints.
+
 ## Planned work and limitations
 
-The Milestone 3 authentication foundation checkpoint passed on **1 December 2026**. Milestone 4 now includes device registration, scoped lookup, claim submission, claim list/detail/history reads, admin assessor assignment/reassignment, and assessment start/completion with read-only saved findings. Next come authorised decisions and resolution to complete one claim journey. Private attachments, operational dashboards, reliable n8n automation, staff-triggered AI drafts with human review, hardening, and deployment follow later.
+Next is Milestone 5: private Supabase Storage photos with claim-based authorisation. Dashboards, reliable n8n automation, staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later.
 
-The core schema, device and claim submission/read endpoints/screens, operation-specific permissions for these endpoints, serial normalisation, and eligibility calculations are implemented and tested. Assignment uses an admin-only eligible-assessor directory, conditional version/status updates, and an atomic history write. It is limited to Submitted claims. Selecting the current eligible assessor is a no-op after validation. Claim details show the current assessor or "Not assigned", and history shows the newest version first. The assigned warehouse staff member can begin and complete assessment with atomic version/status, findings, and history writes. Saved findings are read-only; one-assessment finality is enforced by the transition rules and unique database relationship. The frontend reloads details, history, and the work queue after confirmed success, and requires refresh after errors or uncertain outcomes. Decisions and remaining status transitions are unfinished; each future write needs its own concurrency and audit enforcement. General append-only history enforcement remains pending: the history table does not itself prevent edits. Decision finality also needs application enforcement. The developer confirmed live assessment completion and persisted saved-assessment display; live decision/resolution checks remain pending.
+History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store denial walkthrough and a real-service Playwright journey are unverified; automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
 
-The assignment/current-assessor follow-up passed **935 backend tests across 42 suites**, **53 targeted PostgreSQL claim tests**, and **85 targeted Chromium detail/assignment/request checks** with mocked services. The developer confirmed live warehouse sign-in, assigned-claim visibility, the current assessor and assignment history, and absence of admin assignment controls. This does not establish a live cross-store denial or the complete claim journey. Admin and warehouse demo profiles were provisioned directly in the guarded local development database for separately created Supabase Auth identities; passwords and local profile records are not repository fixtures.
-
-Hosted application PostgreSQL, private Storage, n8n, an LLM provider, application Docker builds, CI, and deployment remain unconfigured or unverified. Supabase Auth and mocked browser authentication tests are implemented; complete claim-journey Playwright coverage awaits those features. Initial Admin provisioning and staff-management screens/APIs remain unimplemented. There are no real refunds, payments, or customer messages.
+Application data is still in local Docker PostgreSQL. Hosted application PostgreSQL, private Storage, n8n, an LLM provider, application deployment, and production operational behaviour are unconfigured or unverified. Supabase Auth is live. No real refunds, payments, or customer messages are implemented.
 
 ## AI assistance
 

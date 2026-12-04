@@ -8,6 +8,10 @@ import { AssessorAssignmentForm } from './assessor-assignment-form';
 import { BeginAssessmentButton } from './begin-assessment-button';
 import { AssessmentCompletionForm } from './assessment-completion-form';
 import { ClaimAssessmentView } from './claim-assessment-view';
+import { ClaimDecisionForm } from './claim-decision-form';
+import { ClaimDecisionView } from './claim-decision-view';
+import { ActionCompletionForm } from './action-completion-form';
+import { ClaimCompletionView } from './claim-completion-view';
 
 type Props = {
   accessToken: string;
@@ -63,6 +67,8 @@ export function ClaimDetailsPanel({
         <>
           <ClaimDetailsView claim={result.data} />
           <ClaimAssessmentView assessment={result.data.assessment} />
+          <ClaimDecisionView decision={result.data.decision} />
+          <ClaimCompletionView completion={result.data.completion} />
           {canAssignAssessor && result.data.status === 'SUBMITTED' && (
             <AssessorAssignmentForm
               key={`${result.data.id}:${result.data.version}`}
@@ -90,6 +96,35 @@ export function ClaimDetailsPanel({
             result.data.assignedAssessor?.id === warehouseStaffId &&
             result.data.status === 'ASSESSMENT' && (
               <AssessmentCompletionForm
+                key={`${result.data.id}:${result.data.version}:${accessToken}`}
+                claimId={result.data.id}
+                expectedVersion={result.data.version}
+                accessToken={accessToken}
+                onCompleted={() => {
+                  setRefreshKey((current) => current + 1);
+                  onClaimChanged?.();
+                }}
+              />
+            )}
+          {canAssignAssessor && result.data.status === 'DECISION_PENDING' && (
+            <ClaimDecisionForm
+              key={`${result.data.id}:${result.data.version}:${accessToken}`}
+              claimId={result.data.id}
+              expectedVersion={result.data.version}
+              accessToken={accessToken}
+              onRecorded={() => {
+                setRefreshKey((current) => current + 1);
+                onClaimChanged?.();
+              }}
+            />
+          )}
+          {result.data.status === 'ACTION_IN_PROGRESS' &&
+            (result.data.decision?.outcome === 'REPAIR' ||
+              result.data.decision?.outcome === 'REPLACEMENT') &&
+            (canAssignAssessor ||
+              (warehouseStaffId !== null &&
+                result.data.assignedAssessor?.id === warehouseStaffId)) && (
+              <ActionCompletionForm
                 key={`${result.data.id}:${result.data.version}:${accessToken}`}
                 claimId={result.data.id}
                 expectedVersion={result.data.version}

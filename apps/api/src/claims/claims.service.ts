@@ -10,6 +10,7 @@ import type { StaffAccess } from '../auth/staff-access.service.js';
 import {
   ClaimHistoryAction,
   ClaimStatus,
+  DecisionOutcome,
   StaffRole,
 } from '../generated/prisma/enums.js';
 import { RETURN_WINDOW_DAYS } from './claim-policy.js';
@@ -22,6 +23,8 @@ import { Prisma } from '../generated/prisma/client.js';
 import type { AssignAssessorInput } from './assign-assessor.schema.js';
 import type { BeginAssessmentInput } from './begin-assessment.schema.js';
 import { CompleteAssessmentInput } from './complete-assessment.schema.js';
+import type { RecordDecisionInput } from './record-decision.schema.js';
+import type { CompleteActionInput } from './complete-action.schema.js';
 
 @Injectable()
 export class ClaimsService {
@@ -191,6 +194,25 @@ export class ClaimsService {
         updatedAt: true,
         resolvedAt: true,
         assignedAssessor: { select: { id: true, displayName: true } },
+        history: {
+          where: { action: ClaimHistoryAction.ACTION_COMPLETED },
+          orderBy: { claimVersion: 'desc' },
+          take: 1,
+          select: {
+            changes: true,
+            createdAt: true,
+            actor: { select: { id: true, displayName: true } },
+          },
+        },
+        decision: {
+          select: {
+            id: true,
+            outcome: true,
+            rejectionReason: true,
+            createdAt: true,
+            decidedBy: { select: { id: true, displayName: true } },
+          },
+        },
         assessment: {
           select: {
             id: true,
@@ -488,6 +510,242 @@ export class ClaimsService {
       );
     }
     return claim;
+  }
+
+  async findClaimForDecision(
+    claimId: string,
+    expectedVersion: number,
+    staff: StaffAccess,
+    database: Prisma.TransactionClient = this.prisma,
+  ) {
+    if (staff.role !== StaffRole.ADMIN) throw new ForbiddenException();
+
+    const claim = await database.claim.findUnique({
+      where: { id: claimId },
+      select: {
+        id: true,
+        status: true,
+        version: true,
+        assessment: { select: { id: true } },
+        decision: { select: { id: true } },
+      },
+    });
+
+    if (claim === null) throw new NotFoundException('Claim not found');
+    if (claim.version !== expectedVersion) {
+      throw new ConflictException('Claim has changed. Refresh and try again');
+    }
+    if (claim.status !== ClaimStatus.DECISION_PENDING) {
+      throw new ConflictException(
+        'Only decision-pending claims can receive a decision',
+      );
+    }
+    if (claim.assessment === null) {
+      throw new ConflictException(
+        'A completed assessment is required before recording a decision',
+      );
+    }
+    if (claim.decision !== null) {
+      throw new ConflictException('A decision has already been recorded');
+    }
+    return claim;
+  }
+
+  async findClaimForActionCompletion(
+    claimId: string,
+    expectedVersion: number,
+    staff: StaffAccess,
+    database: Prisma.TransactionClient = this.prisma,
+  ) {
+    if (
+      staff.role !== StaffRole.ADMIN &&
+      staff.role !== StaffRole.WAREHOUSE_STAFF
+    )
+      throw new ForbiddenException();
+
+    const claim = await database.claim.findFirst({
+      where: {
+        id: claimId,
+        ...(staff.role === StaffRole.WAREHOUSE_STAFF
+          ? { assignedAssessorId: staff.staffId }
+          : {}),
+      },
+      select: {
+        id: true,
+        status: true,
+        version: true,
+        assignedAssessorId: true,
+        resolvedAt: true,
+        decision: { select: { id: true, outcome: true } },
+      },
+    });
+
+    if (claim === null) throw new NotFoundException('Claim not found');
+    if (claim.version !== expectedVersion) {
+      throw new ConflictException('Claim has changed. Refresh and try again');
+    }
+    if (claim.status !== ClaimStatus.ACTION_IN_PROGRESS) {
+      throw new ConflictException(
+        'Only claims with an action in progress can be completed',
+      );
+    }
+    if (
+      claim.decision === null ||
+      (claim.decision.outcome !== DecisionOutcome.REPAIR &&
+        claim.decision.outcome !== DecisionOutcome.REPLACEMENT)
+    ) {
+      throw new ConflictException(
+        'A repair or replacement decision is required before completing an action',
+      );
+    }
+    if (claim.resolvedAt !== null) {
+      throw new ConflictException('Claim has already been resolved');
+    }
+    return claim;
+  }
+
+  async completeAction(
+    claimId: string,
+    input: CompleteActionInput,
+    staff: StaffAccess,
+  ) {
+    if (
+      staff.role !== StaffRole.ADMIN &&
+      staff.role !== StaffRole.WAREHOUSE_STAFF
+    )
+      throw new ForbiddenException();
+
+    return this.prisma.$transaction(async (tx) => {
+      const claim = await this.findClaimForActionCompletion(
+        claimId,
+        input.expectedVersion,
+        staff,
+        tx,
+      );
+      if (claim.version === 2_147_483_647) {
+        throw new ConflictException('Claim version limit reached');
+      }
+      const nextVersion = claim.version + 1;
+      const nextStatus = ClaimStatus.RESOLVED;
+      const resolvedAt = new Date();
+
+      const updated = await tx.claim.updateMany({
+        where: {
+          id: claim.id,
+          version: input.expectedVersion,
+          status: ClaimStatus.ACTION_IN_PROGRESS,
+          resolvedAt: null,
+          ...(staff.role === StaffRole.WAREHOUSE_STAFF
+            ? { assignedAssessorId: staff.staffId }
+            : {}),
+        },
+        data: { status: nextStatus, version: nextVersion, resolvedAt },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException('Claim has changed. Refresh and try again');
+      }
+      await tx.claimHistory.create({
+        data: {
+          claimId: claim.id,
+          actorId: staff.staffId,
+          claimVersion: nextVersion,
+          action: ClaimHistoryAction.ACTION_COMPLETED,
+          fromStatus: claim.status,
+          toStatus: nextStatus,
+          changes: {
+            decisionId: claim.decision!.id,
+            outcome: claim.decision!.outcome,
+            completionDetails: input.completionDetails,
+            resolvedAt: resolvedAt.toISOString(),
+          },
+        },
+      });
+      return {
+        id: claim.id,
+        status: nextStatus,
+        version: nextVersion,
+        resolvedAt,
+      };
+    });
+  }
+
+  async recordDecision(
+    claimId: string,
+    input: RecordDecisionInput,
+    staff: StaffAccess,
+  ) {
+    if (staff.role !== StaffRole.ADMIN) throw new ForbiddenException();
+
+    return this.prisma.$transaction(async (tx) => {
+      const claim = await this.findClaimForDecision(
+        claimId,
+        input.expectedVersion,
+        staff,
+        tx,
+      );
+      if (claim.version === 2_147_483_647) {
+        throw new ConflictException('Claim version limit reached');
+      }
+      const nextVersion = claim.version + 1;
+      const nextStatus =
+        input.outcome === DecisionOutcome.REJECTION
+          ? ClaimStatus.RESOLVED
+          : ClaimStatus.ACTION_IN_PROGRESS;
+      const rejectionReason =
+        input.outcome === DecisionOutcome.REJECTION
+          ? input.rejectionReason
+          : null;
+      const resolvedAt =
+        input.outcome === DecisionOutcome.REJECTION ? new Date() : null;
+
+      const updated = await tx.claim.updateMany({
+        where: {
+          id: claim.id,
+          version: input.expectedVersion,
+          status: ClaimStatus.DECISION_PENDING,
+        },
+        data: {
+          status: nextStatus,
+          version: nextVersion,
+          resolvedAt,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException('Claim has changed. Refresh and try again');
+      }
+
+      const decision = await tx.decision.create({
+        data: {
+          claimId: claim.id,
+          decidedById: staff.staffId,
+          outcome: input.outcome,
+          rejectionReason,
+        },
+      });
+      await tx.claimHistory.create({
+        data: {
+          claimId: claim.id,
+          actorId: staff.staffId,
+          claimVersion: nextVersion,
+          action: ClaimHistoryAction.DECISION_RECORDED,
+          fromStatus: claim.status,
+          toStatus: nextStatus,
+          changes: {
+            decisionId: decision.id,
+            outcome: decision.outcome,
+            rejectionReason: decision.rejectionReason,
+            resolvedAt: resolvedAt?.toISOString() ?? null,
+          },
+        },
+      });
+      return {
+        id: claim.id,
+        status: nextStatus,
+        version: nextVersion,
+        resolvedAt,
+        decision,
+      };
+    });
   }
 
   async completeAssessment(

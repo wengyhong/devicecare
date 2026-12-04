@@ -1,6 +1,6 @@
 # Core data model
 
-This is the initial design for DeviceCare's application-owned data. It describes responsibilities and relationships before implementing Prisma models. All business data and policies are fictional.
+This describes DeviceCare's implemented application-owned core model and its original design decisions. All business data and policies are fictional.
 
 ## Entities
 
@@ -18,12 +18,12 @@ This is the initial design for DeviceCare's application-owned data. It describes
 
 ## Initial relationships and rules
 
-- Device serial numbers are unique. Serial-number normalisation will be defined before implementing registration.
+- Device serial numbers are unique. Registration and lookup trim and uppercase serials, accepting ASCII letters, digits, and hyphens.
 - A device has one purchase record in the initial release. Separating the records distinguishes the physical device from when and where it was sold.
 - Each purchase belongs to one selling store. A store can have many purchases.
 - A purchase can have multiple claims over time. Each claim references one purchase, which provides the basis for eligibility checks.
 - Each claim identifies the staff member who submitted it. Assessments and decisions also identify their responsible staff members.
-- StaffStoreAssignment links a staff profile to a store. A staff member may have multiple store assignments; a store may have multiple staff members. The permission matrix will define how these assignments constrain operations.
+- StaffStoreAssignment links a staff profile to a store. A staff member may have multiple store assignments; a store may have multiple staff members. The [permission matrix](permissions.md) defines how these assignments constrain operations.
 - Claim status and decision outcome are separate. Recording a rejection requires a reason. The [claim workflow](claim-workflow.md) defines allowed paths, including direct resolution after rejection.
 - Each claim initially has one assessment and one final decision. Reassessment and decision revisions are outside the first release.
 - ClaimHistory is append-only through application operations and records who changed what and when.
@@ -47,12 +47,14 @@ The purchase date is not a timestamp to convert between timezones. A recorded `p
 
 When Prisma requires a JavaScript `Date` for a date-only field, use UTC midnight as its transport representation. This is an adapter convention, not a claim that the purchase occurred at midnight UTC. Date-only values must be formatted through their UTC components rather than local timestamp formatting. The API will validate actual calendar dates and convert them explicitly at the database boundary.
 
-Return eligibility and warranty eligibility remain separate. [DeviceCare Sample Policy v1](sample-policy.md) defines the fictional durations, inclusive boundaries, and treatment of month-end and leap-day dates. Purchase-date conversion and round trips are implemented and tested; eligibility calculations, business-midnight handling, and policy-boundary enforcement remain to be implemented and verified.
+Return eligibility and warranty eligibility remain separate. [DeviceCare Sample Policy v1](sample-policy.md) defines the fictional durations, inclusive boundaries, and treatment of month-end and leap-day dates. Purchase-date conversion and round trips are implemented and tested; eligibility calculations, business-midnight handling, and policy-boundary enforcement are implemented and tested.
 
-## Decisions still to define
+## Implemented integrity and later extensions
 
-- The permission matrix, role representation, warehouse assignment, and who may record decisions.
-- Implement and verify the fictional [sample policy](sample-policy.md), keeping return eligibility separate from warranty eligibility and following the date and time conventions above.
-- Field types, foreign keys, uniqueness constraints, indexes, timestamps, deletion behaviour, and concurrency handling.
+Ten Prisma migrations define the core models, role/activation fields, foreign keys, uniqueness, indexes, timestamps, and additional SQL checks. Migration SQL remains the source of truth for constraints Prisma cannot express. Claim version checks and conditional transaction updates prevent conflicting application transitions.
 
-These decisions must be defined before implementing the behaviour they govern. Attachments, automation events, and AI drafts will receive their own tables when those features are introduced. No database schema or migrations have been implemented by this document.
+History is append-only through application operations. Completion details are stored in the action-completed history event and projected into claim details; they are not duplicated in a separate table. Direct database modifications remain possible and are a deployment-hardening concern.
+
+Assessment and final decision records have unique claim relationships. Resolution is terminal in application rules; repair/replacement require completion notes while rejection requires a reason. See [the workflow](claim-workflow.md) and [Milestone 4 review](milestone-4.md).
+
+Attachments, automation events, and AI drafts will receive tables when their features are introduced. Supabase Auth and Storage configuration is managed separately from Prisma application-table migrations.
