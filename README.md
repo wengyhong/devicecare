@@ -277,7 +277,7 @@ Stopping `db-test` clears its temporary storage; the next run initialises Postgr
 
 To apply formatting across the repository, run `npm.cmd run format`. VS Code workspace settings also enable formatting on save when the Prettier extension (`esbenp.prettier-vscode`) is installed.
 
-### Browser authentication tests
+### Browser tests
 
 From the repository root, install Playwright's matching Chromium binary and run the tests:
 
@@ -290,7 +290,7 @@ Playwright starts a separate Vite frontend at `http://127.0.0.1:5174` and stops 
 
 The test server overrides the frontend settings with a fictional Supabase project, fictional publishable key, and API address `http://127.0.0.1:3002`. Fixtures intercept Auth and API requests, allow the local test frontend, and abort unexpected requests. Each test gets a fresh browser context. Fictional tokens have no real signature and are never evidence of backend verification.
 
-The suite covers sign-in validation and failure recovery, pending submissions, bearer-token forwarding, restored sessions and refreshed permissions, staff API denials/outages/malformed responses, local sign-out, and delayed responses after sign-out. It verifies browser behaviour with mocked dependencies. Live Supabase, NestJS token verification, and real database behaviour are checked separately. Generated `test-results/` and `playwright-report/` output is ignored by Git.
+The suite covers authentication, device registration, device lookup, and claim submission, including input validation, pending controls, bearer-token forwarding, response validation, failures, explicit retries, and delayed responses after sign-out. It verifies browser behaviour with mocked dependencies. Live Supabase, NestJS token verification, and real database behaviour are checked separately. Generated `test-results/` and `playwright-report/` output is ignored by Git.
 
 ## Verification status
 
@@ -337,14 +337,38 @@ Together with the separately recorded live walkthrough, this checkpoint verifies
 
 These results describe the checked revisions, not a guarantee for subsequent changes. A clean dependency installation from the lockfile has not yet been verified in this walkthrough. Rebuilding the disposable database verifies migration replay and the tested seed behaviour; it is not a complete fresh-machine setup or deployed Supabase verification. Business-operation permissions, cross-store claim access, and direct access to hosted application tables remain outside the completed authentication checkpoint.
 
+### Milestone 4 progress checkpoint — 3 December 2026
+
+Milestone 4 remains in progress. Device registration, device lookup, and initial claim submission are implemented through the frontend and protected NestJS endpoints:
+
+- Registration normalises validated serial numbers to uppercase and rejects duplicates. The device and purchase are created together.
+- Store staff registration and lookup use server-resolved store assignments; admins have the documented broader scope. Lookup derives ownership through the purchase and returns the same 404 for missing and inaccessible records. Warehouse and support roles cannot use these operations.
+- Claim submission rechecks purchase access and enforces the selected claim type's fictional [sample policy](docs/sample-policy.md). Return and warranty checks are independent, with inclusive dates, calendar-month clamping, and a server-derived business date in Asia/Kuala_Lumpur. The return duration comes from validated backend configuration.
+- Submission creates a Submitted claim at version 1 and its initial `CLAIM_SUBMITTED` history entry in one nested Prisma write. History records the authenticated actor and the policy inputs used for the check. A database test deliberately fails the nested history constraint and verifies that the claim rolls back too.
+- The frontend shows purchase details after lookup, submits claims for the found purchase, displays expected errors, and disables repeat submission after confirmed success. Requests are not automatically retried after an uncertain outcome. This UI behaviour does not establish server-side idempotency or prevent all duplicate claims.
+
+The assistant ran the following automated checks during this slice:
+
+| Check                                          | Recorded result                                              |
+| ---------------------------------------------- | ------------------------------------------------------------ |
+| `npm.cmd test`                                 | **633 backend Jest/Supertest tests passed across 29 suites** |
+| `npm.cmd run test:database -w @devicecare/api` | **163 PostgreSQL integration tests passed across 10 suites** |
+| `npx.cmd playwright test`                      | **151 Chromium browser tests passed with mocked services**   |
+
+API builds, application/test type checks, and ESLint passed at the relevant implementation steps. These results were recorded at their respective checked revisions; a new repository-wide production build and formatting checkpoint has not been recorded for this slice. The formatting issue previously flagged in `apps/web/src/components/device-lookup-form.tsx` was rechecked and confirmed fixed while documenting this checkpoint.
+
+The developer manually verified live local registration, duplicate-serial rejection, successful device lookup, and an unused-serial response that cleared the previous result. The developer also verified live claim submission returning 201, the Submitted message, and disabled submission controls. A read-only database inspection confirmed exactly one initial history entry for that live claim, matching actor and version, and policy version `v1` in its changes.
+
+Backend unit/HTTP tests and isolated PostgreSQL tests cover the implemented permission and cross-store boundaries. A live multi-store access walkthrough remains unverified. Browser tests use fictional sessions and mocked services; they do not independently verify live Auth, database access, or the complete deployed journey. Live submission checks use local PostgreSQL, not hosted application tables.
+
 ## Planned work and limitations
 
-The Milestone 3 authentication foundation checkpoint passed on **1 December 2026**, based on the developer-reported repository-wide checks and test results above. Next comes one complete claim journey with operation-specific permissions, followed by private attachments, operational dashboards, reliable n8n automation, staff-triggered AI drafts with human review, hardening, and deployment.
+The Milestone 3 authentication foundation checkpoint passed on **1 December 2026**. Milestone 4 now includes device registration, scoped lookup, and claim submission, as recorded above. Next come claim lists and details, assessment, authorised decisions, and resolution to complete one claim journey. Private attachments, operational dashboards, reliable n8n automation, staff-triggered AI drafts with human review, hardening, and deployment follow later.
 
-The core schema and database tests are implemented. Business endpoints/screens, role permissions, cross-store access enforcement, eligibility calculations, serial normalisation, status transitions, concurrency enforcement, and automatic append-only audit recording remain unimplemented. The history table can store records but does not automatically record changes or prevent edits; the version columns do not enforce optimistic concurrency by themselves. Assessment/decision finality also needs application enforcement.
+The core schema, initial device and claim-submission endpoints/screens, operation-specific permissions for these endpoints, serial normalisation, and eligibility calculations are implemented and tested. Claim lists/details, assessments, decisions, allowed status transitions, and optimistic concurrency remain unfinished. Submission automatically records its initial history entry atomically; general append-only history enforcement and automatic audit recording for future operations remain pending. The history table does not itself prevent edits, and version columns do not enforce optimistic concurrency by themselves. Assessment/decision finality also needs application enforcement.
 
 Hosted application PostgreSQL, private Storage, n8n, an LLM provider, application Docker builds, CI, and deployment remain unconfigured or unverified. Supabase Auth and mocked browser authentication tests are implemented; complete claim-journey Playwright coverage awaits those features. Initial Admin provisioning and staff-management screens/APIs remain unimplemented. There are no real refunds, payments, or customer messages.
 
 ## AI assistance
 
-AI assistance has been used to inspect the workspace, explain stack conventions and data modelling, review schema/migration changes, diagnose a frontend CORS mismatch, update connection-state handling, implement requested tests and configuration helpers, and write documentation. The developer implements and reviews work in small steps. Verification evidence is recorded above, with developer-reported results distinguished from checks run by the assistant. AI-generated code and documentation remain subject to review and testing.
+AI assistance has been used to inspect the workspace, explain stack conventions and data modelling, review schema/migration changes, diagnose a frontend CORS mismatch, update connection-state handling, implement requested tests, configuration helpers, frontend request functions and form components/handlers, and write documentation. The developer implements and reviews work in small steps, including backend business behaviour, and reports live walkthrough results. Verification evidence is recorded above, with developer-reported results distinguished from checks run by the assistant. AI-generated code and documentation remain subject to review and testing.

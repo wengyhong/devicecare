@@ -44,4 +44,4 @@ Only the transitions listed above are allowed. No other skips, backward moves, o
 | Replacement | Submitted → Assessment → Decision Pending → Action In Progress → Resolved | Assessment, replacement decision, completion details, and history. |
 | Rejection   | Submitted → Assessment → Decision Pending → Resolved                      | Assessment, rejection decision, rejection reason, and history.     |
 
-These paths were reviewed against the transition table. They have not yet been verified through application tests. See [the core data model](data-model.md) for entity responsibilities and date/time conventions. Eligibility policy durations, boundaries, and server-side checks remain to be defined.
+These paths were reviewed against the transition table. They have not yet been verified through application tests. See [the core data model](data-model.md) for entity responsibilities and date/time conventions. The fictional [sample policy](sample-policy.md) defines eligibility durations and boundaries; server-side eligibility checks remain to be implemented and verified.

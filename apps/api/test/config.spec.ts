@@ -1,6 +1,40 @@
 import { describe, expect, it } from '@jest/globals';
 import { readEnvironment } from '../src/config.js';
 
+describe('Fictional return-window configuration', () => {
+  it('defaults to 14 days when the setting is omitted', () => {
+    expect(readEnvironment({}).RETURN_WINDOW_DAYS).toBe(14);
+  });
+
+  it.each([
+    { value: '1', expected: 1 },
+    { value: '14', expected: 14 },
+    { value: '30', expected: 30 },
+  ])('converts $value to the numeric policy setting', ({ value, expected }) => {
+    expect(
+      readEnvironment({ RETURN_WINDOW_DAYS: value }).RETURN_WINDOW_DAYS,
+    ).toBe(expected);
+  });
+
+  it.each([
+    '0',
+    '-1',
+    '1.5',
+    '',
+    '   ',
+    'not-a-number',
+    '14days',
+    'NaN',
+    'Infinity',
+    '-Infinity',
+    '9007199254740992',
+  ])('rejects invalid value %j without exposing it in the error', (value) => {
+    expect(() => readEnvironment({ RETURN_WINDOW_DAYS: value })).toThrow(
+      new Error('Invalid environment configuration: RETURN_WINDOW_DAYS'),
+    );
+  });
+});
+
 describe('Database environment configuration', () => {
   it.each([
     'postgresql://127.0.0.1:55432/devicecare_dev',

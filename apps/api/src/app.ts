@@ -14,13 +14,21 @@ export async function createApp(environment: Environment) {
 
   const rootModule =
     environment.DATABASE_URL && environment.SUPABASE_URL
-      ? AppModule.register(environment.DATABASE_URL, environment.SUPABASE_URL)
+      ? AppModule.register(
+          environment.DATABASE_URL,
+          environment.SUPABASE_URL,
+          environment.RETURN_WINDOW_DAYS,
+        )
       : AppModule;
   const app = await NestFactory.create(rootModule, {
     logger: environment.NODE_ENV === 'test' ? false : ['log', 'warn', 'error'],
   });
   app.setGlobalPrefix('api');
-  app.enableCors({ origin: environment.WEB_ORIGIN, methods: ['GET'] });
+  app.enableCors({
+    origin: environment.WEB_ORIGIN,
+    methods: ['GET', 'POST'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+  });
   app.enableShutdownHooks();
   return app;
 }

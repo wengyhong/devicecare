@@ -27,6 +27,7 @@ Each staff profile has one application role initially. The following matrix is t
 | Operation                                         | Store staff     | Warehouse staff | Support staff   | Admin      |
 | ------------------------------------------------- | --------------- | --------------- | --------------- | ---------- |
 | Register devices and purchases                    | Assigned stores | No              | No              | All stores |
+| Look up devices and purchases by serial           | Assigned stores | No              | No              | All stores |
 | Submit claims                                     | Assigned stores | No              | No              | All stores |
 | View claims and history                           | Assigned stores | Assigned claims | Assigned stores | All claims |
 | Assign or reassign warehouse assessor             | No              | No              | No              | All claims |
@@ -56,6 +57,16 @@ For store and support staff, assigned stores are the current `StaffStoreAssignme
 A claim's owning store is obtained through `Claim.purchaseRecordId` and `PurchaseRecord.storeId`. An arbitrary store ID supplied by the browser must not override that relationship. Registration must authorise the target selling store, and submission must authorise the store of the referenced purchase.
 
 Store-scoped device lookup must follow the linked purchase and its store. A device without a purchase has no derived store scope; it must not become visible to all store staff by default. The registration operation will authorise the selected store and create the device and purchase together in a transaction.
+
+The device lookup operation for registration and claim submission has the following rules, to enforce when its endpoint is implemented:
+
+- The owning store is derived from `Device.purchase.storeId`, rather than a store ID supplied by the browser.
+- Store staff can find only devices whose purchases belong to their currently assigned stores.
+- Missing devices, devices without a purchase, and devices outside the caller's store scope return the same **404** response. This avoids revealing whether another store has registered a serial number.
+- Admins can look up any device with a purchase, regardless of store assignment. Devices without a purchase also return **404** for admins.
+- Warehouse and support staff receive **403** for this operation.
+
+These rules apply to this device lookup operation. Warehouse access to device details through an assigned claim will follow the separate assigned-claim rules; it does not grant access to this lookup operation. Lookup permissions are defined here but are not yet implemented or verified.
 
 ### Assigned claims
 

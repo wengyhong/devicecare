@@ -1,0 +1,1 @@
+export const RETURN_WINDOW_DAYS = Symbol('RETURN_WINDOW_DAYS');

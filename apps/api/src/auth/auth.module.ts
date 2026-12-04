@@ -21,6 +21,7 @@ export class AuthModule {
         StaffAuthGuard,
       ],
       exports: [SupabaseTokenService, StaffAuthGuard],
+      global: true,
     };
   }
 }

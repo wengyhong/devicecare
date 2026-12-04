@@ -1,0 +1,106 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
+import { StaffAuthGuard } from '../auth/staff-auth.guard.js';
+import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
+import { CreateClaimInput, createClaimSchema } from './create-claim.schema.js';
+import type { StaffRequest } from '../auth/staff-request.js';
+import { ClaimsService } from './claims.service.js';
+import { listClaimsSchema } from './list-claims.schema.js';
+import type { ListClaimsInput } from './list-claims.schema.js';
+
+@Controller('claims')
+@UseGuards(StaffAuthGuard)
+export class ClaimsController {
+  constructor(private readonly claimService: ClaimsService) {}
+
+  @Get()
+  async list(
+    @Query(new ZodValidationPipe(listClaimsSchema))
+    input: ListClaimsInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+    const result = await this.claimService.list(input, request.staff);
+    return {
+      items: result.items.map((claim) => ({
+        id: claim.id,
+        type: claim.type,
+        status: claim.status,
+        createdAt: claim.createdAt.toISOString(),
+        serialNumber: claim.purchaseRecord.device.serialNumber,
+        store: {
+          code: claim.purchaseRecord.store.code,
+          name: claim.purchaseRecord.store.name,
+        },
+      })),
+      total: result.total,
+      page: result.page,
+      pageSize: result.pageSize,
+    };
+  }
+
+  @Post()
+  async create(
+    @Body(new ZodValidationPipe(createClaimSchema))
+    input: CreateClaimInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+
+    const claim = await this.claimService.create(input, request.staff);
+
+    return {
+      id: claim.id,
+      purchaseRecordId: claim.purchaseRecordId,
+      type: claim.type,
+      status: claim.status,
+      description: claim.description,
+      version: claim.version,
+      createdAt: claim.createdAt.toISOString(),
+    };
+  }
+
+  @Get(':id')
+  async findDetails(
+    @Param('id', new ParseUUIDPipe())
+    claimId: string,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+
+    const response = await this.claimService.findDetails(
+      claimId,
+      request.staff,
+    );
+
+    return {
+      id: response.id,
+      type: response.type,
+      status: response.status,
+      description: response.description,
+      version: response.version,
+      createdAt: response.createdAt.toISOString(),
+      updatedAt: response.updatedAt.toISOString(),
+      resolvedAt: response.resolvedAt?.toISOString() ?? null,
+      purchase: {
+        id: response.purchaseRecord.id,
+        purchasedOn: response.purchaseRecord.purchasedOn
+          .toISOString()
+          .slice(0, 10),
+        warrantyMonths: response.purchaseRecord.warrantyMonths,
+        device: response.purchaseRecord.device,
+        store: response.purchaseRecord.store,
+      },
+    };
+  }
+}

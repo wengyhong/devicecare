@@ -9,6 +9,7 @@ import {
   it,
 } from '@jest/globals';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { toPurchaseDate } from '../src/devices/purchase-date.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { loadTestDatabaseUrl } from './helpers/test-database.js';
 
@@ -82,7 +83,7 @@ describe('PurchaseRecord database behaviour', () => {
     'preserves purchase calendar date %s when stored and retrieved',
     async (date) => {
       const purchase = await prisma.purchaseRecord.create({
-        data: { ...data, purchasedOn: new Date(`${date}T00:00:00.000Z`) },
+        data: { ...data, purchasedOn: toPurchaseDate(date) },
       });
 
       const stored = await prisma.purchaseRecord.findUnique({

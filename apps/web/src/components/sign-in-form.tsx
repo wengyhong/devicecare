@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase';
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 
 export default function SignInForm() {
   const [email, setEmail] = useState('');
@@ -7,7 +7,7 @@ export default function SignInForm() {
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (pending || !supabase) return;

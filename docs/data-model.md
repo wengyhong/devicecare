@@ -47,12 +47,12 @@ The purchase date is not a timestamp to convert between timezones. A recorded `p
 
 When Prisma requires a JavaScript `Date` for a date-only field, use UTC midnight as its transport representation. This is an adapter convention, not a claim that the purchase occurred at midnight UTC. Date-only values must be formatted through their UTC components rather than local timestamp formatting. The API will validate actual calendar dates and convert them explicitly at the database boundary.
 
-Return eligibility and warranty eligibility remain separate. Each policy must define its duration, inclusive or exclusive boundaries, and treatment of month-end and leap-day dates before implementation. Tests will cover date-only round trips, business midnight, and the relevant policy boundaries. These purchase-date conversions and eligibility behaviours are design decisions; they have not been implemented or verified yet.
+Return eligibility and warranty eligibility remain separate. [DeviceCare Sample Policy v1](sample-policy.md) defines the fictional durations, inclusive boundaries, and treatment of month-end and leap-day dates. Purchase-date conversion and round trips are implemented and tested; eligibility calculations, business-midnight handling, and policy-boundary enforcement remain to be implemented and verified.
 
 ## Decisions still to define
 
 - The permission matrix, role representation, warehouse assignment, and who may record decisions.
-- Fictional return and warranty eligibility policies, durations, and boundary cases, using the date and time conventions above. Return eligibility will remain separate from warranty eligibility.
+- Implement and verify the fictional [sample policy](sample-policy.md), keeping return eligibility separate from warranty eligibility and following the date and time conventions above.
 - Field types, foreign keys, uniqueness constraints, indexes, timestamps, deletion behaviour, and concurrency handling.
 
 These decisions must be defined before implementing the behaviour they govern. Attachments, automation events, and AI drafts will receive their own tables when those features are introduced. No database schema or migrations have been implemented by this document.
