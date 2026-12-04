@@ -20,6 +20,8 @@ import type { ListClaimsInput } from './list-claims.schema.js';
 import { getClaimReadScope } from './claim-read-scope.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { AssignAssessorInput } from './assign-assessor.schema.js';
+import type { BeginAssessmentInput } from './begin-assessment.schema.js';
+import { CompleteAssessmentInput } from './complete-assessment.schema.js';
 
 @Injectable()
 export class ClaimsService {
@@ -189,6 +191,15 @@ export class ClaimsService {
         updatedAt: true,
         resolvedAt: true,
         assignedAssessor: { select: { id: true, displayName: true } },
+        assessment: {
+          select: {
+            id: true,
+            assessorId: true,
+            findings: true,
+            createdAt: true,
+            assessor: { select: { id: true, displayName: true } },
+          },
+        },
         purchaseRecord: {
           select: {
             id: true,
@@ -294,6 +305,38 @@ export class ClaimsService {
     return response;
   }
 
+  async findClaimForAssessment(
+    claimId: string,
+    expectedVersion: number,
+    staff: StaffAccess,
+    database: Prisma.TransactionClient = this.prisma,
+  ) {
+    if (staff.role !== StaffRole.WAREHOUSE_STAFF)
+      throw new ForbiddenException();
+
+    const claim = await database.claim.findFirst({
+      where: {
+        id: claimId,
+        assignedAssessorId: staff.staffId,
+      },
+      select: {
+        id: true,
+        status: true,
+        version: true,
+        assignedAssessorId: true,
+      },
+    });
+
+    if (claim === null) throw new NotFoundException('Claim not found');
+    if (claim.version !== expectedVersion) {
+      throw new ConflictException('Claim has changed. Refresh and try again');
+    }
+    if (claim.status !== ClaimStatus.SUBMITTED) {
+      throw new ConflictException('Only submitted claims can begin assessment');
+    }
+    return claim;
+  }
+
   async assignAssessor(
     claimId: string,
     input: AssignAssessorInput,
@@ -320,16 +363,17 @@ export class ClaimsService {
       if (claim.version === 2_147_483_647) {
         throw new ConflictException('Claim version limit reached');
       }
+      const nextVersion = claim.version + 1;
 
       const updated = await tx.claim.updateMany({
         where: {
-          id: claimId,
+          id: claim.id,
           version: input.expectedVersion,
           status: ClaimStatus.SUBMITTED,
         },
         data: {
-          assignedAssessorId: input.assessorId,
-          version: { increment: 1 },
+          assignedAssessorId: assessor.id,
+          version: nextVersion,
         },
       });
 
@@ -339,24 +383,173 @@ export class ClaimsService {
 
       await tx.claimHistory.create({
         data: {
-          claimId,
+          claimId: claim.id,
           actorId: staff.staffId,
-          claimVersion: claim.version + 1,
+          claimVersion: nextVersion,
           action: ClaimHistoryAction.ASSESSOR_ASSIGNED,
-          fromStatus: ClaimStatus.SUBMITTED,
-          toStatus: ClaimStatus.SUBMITTED,
+          fromStatus: claim.status,
+          toStatus: claim.status,
           changes: {
             previousAssessorId: claim.assignedAssessorId,
-            assignedAssessorId: input.assessorId,
+            assignedAssessorId: assessor.id,
           },
         },
       });
 
       return {
         ...claim,
-        assignedAssessorId: input.assessorId,
-        version: claim.version + 1,
+        assignedAssessorId: assessor.id,
+        version: nextVersion,
       };
+    });
+  }
+
+  async beginAssessment(
+    claimId: string,
+    input: BeginAssessmentInput,
+    staff: StaffAccess,
+  ) {
+    if (staff.role !== StaffRole.WAREHOUSE_STAFF)
+      throw new ForbiddenException();
+
+    return this.prisma.$transaction(async (tx) => {
+      const claim = await this.findClaimForAssessment(
+        claimId,
+        input.expectedVersion,
+        staff,
+        tx,
+      );
+      if (claim.version === 2_147_483_647) {
+        throw new ConflictException('Claim version limit reached');
+      }
+      const nextStatus = ClaimStatus.ASSESSMENT;
+      const nextVersion = claim.version + 1;
+
+      const updated = await tx.claim.updateMany({
+        where: {
+          id: claim.id,
+          assignedAssessorId: staff.staffId,
+          version: input.expectedVersion,
+          status: ClaimStatus.SUBMITTED,
+        },
+        data: {
+          status: nextStatus,
+          version: nextVersion,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException('Claim has changed. Refresh and try again');
+      }
+
+      await tx.claimHistory.create({
+        data: {
+          claimId: claim.id,
+          actorId: staff.staffId,
+          claimVersion: nextVersion,
+          action: ClaimHistoryAction.ASSESSMENT_STARTED,
+          fromStatus: claim.status,
+          toStatus: nextStatus,
+          changes: { assignedAssessorId: claim.assignedAssessorId },
+        },
+      });
+      return { ...claim, status: nextStatus, version: nextVersion };
+    });
+  }
+
+  async findClaimForAssessmentCompletion(
+    claimId: string,
+    expectedVersion: number,
+    staff: StaffAccess,
+    database: Prisma.TransactionClient = this.prisma,
+  ) {
+    if (staff.role !== StaffRole.WAREHOUSE_STAFF)
+      throw new ForbiddenException();
+
+    const claim = await database.claim.findFirst({
+      where: {
+        id: claimId,
+        assignedAssessorId: staff.staffId,
+      },
+      select: {
+        id: true,
+        status: true,
+        version: true,
+        assignedAssessorId: true,
+      },
+    });
+
+    if (claim === null) throw new NotFoundException('Claim not found');
+    if (claim.version !== expectedVersion) {
+      throw new ConflictException('Claim has changed. Refresh and try again');
+    }
+    if (claim.status !== ClaimStatus.ASSESSMENT) {
+      throw new ConflictException(
+        'Only claims in assessment can have findings completed',
+      );
+    }
+    return claim;
+  }
+
+  async completeAssessment(
+    claimId: string,
+    input: CompleteAssessmentInput,
+    staff: StaffAccess,
+  ) {
+    if (staff.role !== StaffRole.WAREHOUSE_STAFF)
+      throw new ForbiddenException();
+
+    return this.prisma.$transaction(async (tx) => {
+      const claim = await this.findClaimForAssessmentCompletion(
+        claimId,
+        input.expectedVersion,
+        staff,
+        tx,
+      );
+      if (claim.version === 2_147_483_647) {
+        throw new ConflictException('Claim version limit reached');
+      }
+      const nextStatus = ClaimStatus.DECISION_PENDING;
+      const nextVersion = claim.version + 1;
+
+      const updated = await tx.claim.updateMany({
+        where: {
+          id: claim.id,
+          assignedAssessorId: staff.staffId,
+          version: input.expectedVersion,
+          status: ClaimStatus.ASSESSMENT,
+        },
+        data: {
+          status: nextStatus,
+          version: nextVersion,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException('Claim has changed. Refresh and try again');
+      }
+
+      const assessment = await tx.assessment.create({
+        data: {
+          claimId: claim.id,
+          assessorId: staff.staffId,
+          findings: input.findings,
+        },
+      });
+
+      await tx.claimHistory.create({
+        data: {
+          claimId: claim.id,
+          actorId: staff.staffId,
+          claimVersion: nextVersion,
+          action: ClaimHistoryAction.ASSESSMENT_COMPLETED,
+          fromStatus: claim.status,
+          toStatus: nextStatus,
+          changes: {
+            assessmentId: assessment.id,
+            findings: assessment.findings,
+          },
+        },
+      });
+      return { ...claim, status: nextStatus, version: nextVersion, assessment };
     });
   }
 }

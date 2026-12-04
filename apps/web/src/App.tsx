@@ -232,6 +232,11 @@ export function App() {
               accessToken={auth.session.access_token}
               refreshVersion={claimsRefreshVersion}
               canAssignAssessor={staffAccess.staff.role === 'ADMIN'}
+              warehouseStaffId={
+                staffAccess.staff.role === 'WAREHOUSE_STAFF'
+                  ? staffAccess.staff.staffId
+                  : null
+              }
             />
           )}
           <section className="hero" aria-labelledby="hero-title">

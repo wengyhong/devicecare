@@ -82,6 +82,7 @@ export const fictionalClaimDetails = {
   updatedAt: fictionalCreatedClaim.createdAt,
   resolvedAt: null,
   assignedAssessor: null,
+  assessment: null,
   purchase: {
     id: fictionalRegisteredDevice.purchase.id,
     purchasedOn: fictionalRegisteredDevice.purchase.purchasedOn,
@@ -119,7 +120,23 @@ export const fictionalClaimHistory = [
   },
 ];
 
-type MockServices = {
+export type MockServices = {
+  completeAssessment: Handler;
+  assessmentCompletionCalls: {
+    url: string;
+    method: string;
+    authorization: string | undefined;
+    contentType: string | undefined;
+    body: unknown;
+  }[];
+  beginAssessment: Handler;
+  assessmentStartCalls: {
+    url: string;
+    method: string;
+    authorization: string | undefined;
+    contentType: string | undefined;
+    body: unknown;
+  }[];
   getAssignableAssessors: Handler;
   assignAssessor: Handler;
   assessorDirectoryCalls: { authorization: string | undefined }[];
@@ -221,6 +238,10 @@ export const test = base.extend<{ services: MockServices }>({
     async ({ page }, use) => {
       const session = createFictionalSession();
       const services: MockServices = {
+        completeAssessment: (route) => route.fulfill({ status: 500 }),
+        assessmentCompletionCalls: [],
+        beginAssessment: (route) => route.fulfill({ status: 500 }),
+        assessmentStartCalls: [],
         getAssignableAssessors: (route) =>
           route.fulfill({
             json: [
@@ -330,6 +351,40 @@ export const test = base.extend<{ services: MockServices }>({
             body: request.postDataJSON(),
           });
           await services.assignAssessor(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          url.pathname.startsWith('/api/claims/') &&
+          url.pathname.endsWith('/assessment/start') &&
+          url.pathname.split('/').length === 6 &&
+          request.method() === 'PATCH'
+        ) {
+          services.assessmentStartCalls.push({
+            url: request.url(),
+            method: request.method(),
+            authorization: request.headers().authorization,
+            contentType: request.headers()['content-type'],
+            body: request.postDataJSON(),
+          });
+          await services.beginAssessment(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          url.pathname.startsWith('/api/claims/') &&
+          url.pathname.endsWith('/assessment/complete') &&
+          url.pathname.split('/').length === 6 &&
+          request.method() === 'PATCH'
+        ) {
+          services.assessmentCompletionCalls.push({
+            url: request.url(),
+            method: request.method(),
+            authorization: request.headers().authorization,
+            contentType: request.headers()['content-type'],
+            body: request.postDataJSON(),
+          });
+          await services.completeAssessment(route);
           return;
         }
         if (url.origin === apiOrigin && url.pathname === '/api/health') {

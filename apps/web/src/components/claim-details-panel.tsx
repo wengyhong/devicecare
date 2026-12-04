@@ -5,12 +5,17 @@ import { Button } from '@/components/ui/button';
 import { ClaimDetailsView } from './claim-details-view';
 import { ClaimHistoryPanel } from './claim-history-panel';
 import { AssessorAssignmentForm } from './assessor-assignment-form';
+import { BeginAssessmentButton } from './begin-assessment-button';
+import { AssessmentCompletionForm } from './assessment-completion-form';
+import { ClaimAssessmentView } from './claim-assessment-view';
 
 type Props = {
   accessToken: string;
   claimId: string | null;
   onClose: () => void;
   canAssignAssessor: boolean;
+  warehouseStaffId: string | null;
+  onClaimChanged?: () => void;
 };
 
 export function ClaimDetailsPanel({
@@ -18,6 +23,8 @@ export function ClaimDetailsPanel({
   claimId,
   onClose,
   canAssignAssessor,
+  warehouseStaffId,
+  onClaimChanged,
 }: Props) {
   const [refreshKey, setRefreshKey] = useState(0);
   const result = useClaimDetails(accessToken, claimId, refreshKey);
@@ -55,6 +62,7 @@ export function ClaimDetailsPanel({
       content = (
         <>
           <ClaimDetailsView claim={result.data} />
+          <ClaimAssessmentView assessment={result.data.assessment} />
           {canAssignAssessor && result.data.status === 'SUBMITTED' && (
             <AssessorAssignmentForm
               key={`${result.data.id}:${result.data.version}`}
@@ -64,6 +72,34 @@ export function ClaimDetailsPanel({
               onAssigned={() => setRefreshKey((current) => current + 1)}
             />
           )}
+          {warehouseStaffId !== null &&
+            result.data.assignedAssessor?.id === warehouseStaffId &&
+            result.data.status === 'SUBMITTED' && (
+              <BeginAssessmentButton
+                key={`${result.data.id}:${result.data.version}:${accessToken}`}
+                claimId={result.data.id}
+                expectedVersion={result.data.version}
+                accessToken={accessToken}
+                onStarted={() => {
+                  setRefreshKey((current) => current + 1);
+                  onClaimChanged?.();
+                }}
+              />
+            )}
+          {warehouseStaffId !== null &&
+            result.data.assignedAssessor?.id === warehouseStaffId &&
+            result.data.status === 'ASSESSMENT' && (
+              <AssessmentCompletionForm
+                key={`${result.data.id}:${result.data.version}:${accessToken}`}
+                claimId={result.data.id}
+                expectedVersion={result.data.version}
+                accessToken={accessToken}
+                onCompleted={() => {
+                  setRefreshKey((current) => current + 1);
+                  onClaimChanged?.();
+                }}
+              />
+            )}
           <ClaimHistoryPanel
             key={result.data.id}
             accessToken={accessToken}

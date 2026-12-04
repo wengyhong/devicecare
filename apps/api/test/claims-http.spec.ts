@@ -93,6 +93,13 @@ describe('Claims HTTP endpoints', () => {
     updatedAt: timestamp,
     resolvedAt: null as Date | null,
     assignedAssessor: null as { id: string; displayName: string } | null,
+    assessment: null as {
+      id: string;
+      assessorId: string;
+      findings: string;
+      createdAt: Date;
+      assessor: { id: string; displayName: string };
+    } | null,
     purchaseRecord: {
       id: purchaseId,
       purchasedOn: new Date('2024-02-29T00:00:00Z'),
@@ -196,6 +203,7 @@ describe('Claims HTTP endpoints', () => {
         updatedAt: '2026-12-03T04:00:00.000Z',
         resolvedAt: null,
         assignedAssessor: null,
+        assessment: null,
         purchase: {
           id: purchaseId,
           purchasedOn: '2024-02-29',
@@ -241,6 +249,36 @@ describe('Claims HTTP endpoints', () => {
       expect(response.body.assignedAssessor).toEqual({
         id: staffId,
         displayName: 'Fictional Warehouse Staff',
+      });
+    });
+
+    it('returns saved assessment findings with only the recorded assessor public fields', async () => {
+      const assessment = {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        assessorId: staffId,
+        findings: 'Fictional device findings.\nSecond line.',
+        createdAt: new Date('2026-12-04T12:00:00.123+08:00'),
+        assessor: {
+          id: staffId,
+          displayName: 'Fictional Warehouse Staff',
+          authUserId: 'private-auth-identity',
+        },
+        claimId: saved.id,
+      };
+      findDetail.mockResolvedValue({
+        ...details,
+        status: ClaimStatus.DECISION_PENDING,
+        assessment,
+      });
+      const response = await get()
+        .set('Authorization', 'Bearer fictional-token')
+        .expect(200);
+      expect(response.body.assessment).toEqual({
+        id: assessment.id,
+        assessorId: staffId,
+        findings: assessment.findings,
+        createdAt: '2026-12-04T04:00:00.123Z',
+        assessor: { id: staffId, displayName: 'Fictional Warehouse Staff' },
       });
     });
 

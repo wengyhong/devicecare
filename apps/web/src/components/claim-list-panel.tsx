@@ -11,12 +11,14 @@ type Props = {
   accessToken: string;
   refreshVersion?: number;
   canAssignAssessor: boolean;
+  warehouseStaffId: string | null;
 };
 
 export function ClaimListPanel({
   accessToken,
   refreshVersion = 0,
   canAssignAssessor,
+  warehouseStaffId,
 }: Props) {
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
   const [query, setQuery] = useState<GetClaimsQuery>({ page: 1, pageSize: 20 });
@@ -142,6 +144,8 @@ export function ClaimListPanel({
       <ClaimDetailsPanel
         accessToken={accessToken}
         canAssignAssessor={canAssignAssessor}
+        warehouseStaffId={warehouseStaffId}
+        onClaimChanged={() => setRefreshKey((current) => current + 1)}
         claimId={selectedClaimId}
         onClose={() => setSelectedClaimId(null)}
       />

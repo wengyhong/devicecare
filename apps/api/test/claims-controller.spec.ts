@@ -62,6 +62,7 @@ describe('ClaimsController', () => {
     updatedAt: claim.updatedAt,
     resolvedAt: null,
     assignedAssessor: null,
+    assessment: null,
     purchaseRecord: {
       id: input.purchaseRecordId,
       purchasedOn: new Date('2024-02-29T00:00:00Z'),
@@ -124,6 +125,7 @@ describe('ClaimsController', () => {
         updatedAt: '2026-12-03T04:00:00.000Z',
         resolvedAt: null,
         assignedAssessor: null,
+        assessment: null,
         purchase: {
           id: input.purchaseRecordId,
           purchasedOn: '2024-02-29',
@@ -154,6 +156,32 @@ describe('ClaimsController', () => {
       expect(result.assignedAssessor).toEqual({
         id: staff.staffId,
         displayName: 'Fictional Assessor',
+      });
+    });
+
+    it('maps saved assessment findings, recorded assessor and UTC completion time without private fields', async () => {
+      const assessment = {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        assessorId: staff.staffId,
+        findings: 'Fictional findings.\nSecond line.',
+        createdAt: new Date('2026-12-04T12:00:00.123+08:00'),
+        assessor: {
+          id: staff.staffId,
+          displayName: 'Fictional Assessor',
+          authUserId: 'private-auth-identity',
+        },
+        claimId: claim.id,
+      };
+      findDetails.mockResolvedValue({ ...details, assessment });
+      const result = await controller.findDetails(claim.id, {
+        staff,
+      } as StaffRequest);
+      expect(result.assessment).toEqual({
+        id: assessment.id,
+        assessorId: staff.staffId,
+        findings: assessment.findings,
+        createdAt: '2026-12-04T04:00:00.123Z',
+        assessor: { id: staff.staffId, displayName: 'Fictional Assessor' },
       });
     });
 

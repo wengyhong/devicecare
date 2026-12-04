@@ -1,6 +1,6 @@
 # Permissions
 
-This document defines DeviceCare's first-release permission baseline. Authentication, device registration/lookup, claim submission, scoped claim list/detail/history reads, and the admin assessor-directory/assignment APIs and frontend are implemented. Assessment, decision, and status-transition operations remain to be built under the role matrix below.
+This document defines DeviceCare's first-release permission baseline. Authentication, device registration/lookup, claim submission, scoped claim list/detail/history reads, admin assessor-directory/assignment, and assessment start/completion are implemented in the API and frontend. Decision and remaining status-transition operations are still to be built under the role matrix below.
 
 ## Implemented authentication boundary
 
@@ -31,6 +31,20 @@ Backend unit and HTTP tests cover the authentication boundary, error handling, a
 - A changed assignment increments the claim version and appends an `ASSESSOR_ASSIGNED` event with the admin actor and previous/new assessor IDs in the same transaction. Version conflicts return HTTP 409. Selecting the current eligible assessor with the current claim version returns HTTP 200 without a write or history event.
 - Service and HTTP tests cover permissions, response fields, validation, empty results, and dependency failures. PostgreSQL tests verify directory filtering/ordering, assignment/reassignment, rollback on history failure, and competing assignment requests. Mocked browser tests cover the selector, form, admin/Submitted visibility, details/history refresh, and the updated current-assessor display after reassignment. The developer confirmed the live warehouse assigned-claim access check; live reassignment races and cross-store denial remain unverified.
 
+## Implemented assessment-start boundary
+
+- `PATCH /api/claims/:id/assessment/start` uses `StaffAuthGuard` and accepts a strict body containing only `expectedVersion`. The guard resolves active staff access from the verified Auth identity before the service runs.
+- Only warehouse staff may begin assessment. The scoped lookup requires the current claim assignment to match their staff profile ID, independently of store membership. Admin, store, and support roles are denied. Missing or inaccessible claims return HTTP 404.
+- The transaction's conditional update checks assignment, Submitted status, and version again before advancing to Assessment and appending `ASSESSMENT_STARTED` history. PostgreSQL tests verify rollback and conflicting start/reassignment requests. HTTP tests cover permission, validation, conflict, and error boundaries.
+- Frontend role/assignment checks control button visibility only. The server revalidates every request. Mocked browser tests verify visibility, cancellation of late UI callbacks, error recovery, and details/history/list refresh. The live assessment-start walkthrough remains pending.
+
+## Implemented assessment-completion boundary
+
+- `PATCH /api/claims/:id/assessment/complete` uses the same authentication boundary. Its strict body contains only `expectedVersion` and trimmed, nonempty findings of at most 4,000 characters. Assessor identity and destination status are server-owned.
+- Only the current assigned warehouse staff member may complete a claim in Assessment. The transaction checks assignment/status/version again, advances to Decision Pending, inserts one Assessment record, and appends matching completion history atomically. Concurrent or repeated completions cannot revise saved findings or create duplicate assessments.
+- The claim-details API includes the saved assessment with findings, UTC creation/completion time, assessor ID, and the recorded assessor's current display name, or `null` before completion. This relation inherits the claim read scope: store/support access follows assigned stores, warehouse access follows current claim assignment, and admins may read all claims. Only public assessor fields are selected and returned, including when a historical assessor profile is now inactive.
+- The frontend displays the assessment read-only for permitted claim viewers and shows findings entry only to the assigned warehouse user in Assessment. UI visibility does not authorise the request; NestJS enforces the write boundary. Backend/HTTP, real PostgreSQL, and mocked browser tests cover these boundaries. The developer confirmed live completion and persisted saved-assessment display. Live cross-store denial and the complete decision/resolution journey remain unverified.
+
 ## Supabase and database access
 
 The frontend uses hosted Supabase Auth. Application tables currently reside in local Docker PostgreSQL and are accessed through NestJS and Prisma. Application tables have not been migrated to hosted Supabase PostgreSQL.
@@ -39,7 +53,7 @@ The development project's **Enable Data API** setting was confirmed disabled in 
 
 ## Role matrix
 
-Each staff profile has one application role initially. A role permits an operation only within the scope shown below. Device registration/lookup, claim submission, claim/history reads, and assessor directory/assignment APIs enforce these rules; the other operations remain planned first-release policy.
+Each staff profile has one application role initially. A role permits an operation only within the scope shown below. Device registration/lookup, claim submission, claim/history/assessment reads, assessor directory/assignment, and assessment start/completion enforce these rules; the other operations remain planned first-release policy.
 
 | Operation                                         | Store staff     | Warehouse staff | Support staff   | Admin      |
 | ------------------------------------------------- | --------------- | --------------- | --------------- | ---------- |
@@ -49,7 +63,8 @@ Each staff profile has one application role initially. A role permits an operati
 | View claims and history                           | Assigned stores | Assigned claims | Assigned stores | All claims |
 | List eligible warehouse assessors                 | No              | No              | No              | Yes        |
 | Assign or reassign warehouse assessor             | No              | No              | No              | All claims |
-| Begin and complete assessment                     | No              | Assigned claims | No              | No         |
+| Begin assessment                                  | No              | Assigned claims | No              | No         |
+| Complete assessment                               | No              | Assigned claims | No              | No         |
 | Record repair, replacement, or rejection decision | No              | No              | No              | All claims |
 | Record action completion and resolve              | No              | Assigned claims | No              | All claims |
 | Prepare customer reply drafts                     | No              | No              | Assigned stores | All claims |
@@ -121,6 +136,6 @@ Admins can access all claims and stores for the operations explicitly allowed by
 | Admin records a rejection with an empty reason.                      | Rejected by the decision rules despite having role permission.                        |
 | Staff move from Store A to Store B.                                  | Access follows current assignments; historical attribution stays unchanged.           |
 
-Automated tests now cover the implemented device, claim submission/read, and assessor assignment permission boundaries, including cross-store claim/history denial and current assessor assignment. Authentication tests verify that request-supplied identity and permission values do not establish authority. Assessment, decision, and resolution scenarios still require their application operations and tests. See [the data model](data-model.md) for the supporting relationships.
+Automated tests now cover the implemented device, claim submission/read, assessor assignment, and assessment start/completion permission boundaries, including cross-store claim/history/assessment denial and current assessor assignment. Authentication tests verify that request-supplied identity and permission values do not establish authority. Decision and resolution scenarios still require their application operations and tests. See [the data model](data-model.md) for the supporting relationships.
 
 Initial Admin provisioning and staff-management screens or APIs remain unimplemented. Guarded development commands provision the fictional store-staff profile and its store assignment; they are development tools, not an authorised staff-management feature. Deployment must also verify direct hosted-table access restrictions before application data is made available remotely.

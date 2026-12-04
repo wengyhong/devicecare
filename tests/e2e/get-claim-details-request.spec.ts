@@ -105,6 +105,66 @@ test('accepts the assigned assessor ID and display name', async ({
   expect(await getDetails(page)).toEqual({ result: { status: 'ready', data } });
 });
 
+const savedAssessment = {
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  assessorId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  findings: 'Fictional assessment findings.\nSecond line.',
+  createdAt: '2026-12-04T04:00:00.123Z',
+  assessor: {
+    id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    displayName: 'Fictional Assessor',
+  },
+};
+test('validates the saved assessment and its recorded assessor in claim details', async ({
+  page,
+  services,
+}) => {
+  const data = {
+    ...fictionalClaimDetails,
+    status: 'DECISION_PENDING',
+    assessment: savedAssessment,
+  };
+  services.getClaimDetails = (route) => route.fulfill({ json: data });
+  await page.goto('/');
+  expect(await getDetails(page)).toEqual({ result: { status: 'ready', data } });
+});
+
+for (const { name, assessment } of [
+  { name: 'missing assessment field', assessment: undefined },
+  {
+    name: 'missing recorded assessor',
+    assessment: { ...savedAssessment, assessor: undefined },
+  },
+  {
+    name: 'invalid recorded assessor UUID',
+    assessment: {
+      ...savedAssessment,
+      assessor: { ...savedAssessment.assessor, id: 'invalid' },
+    },
+  },
+  {
+    name: 'empty recorded assessor name',
+    assessment: {
+      ...savedAssessment,
+      assessor: { ...savedAssessment.assessor, displayName: '' },
+    },
+  },
+  {
+    name: 'invalid saved findings',
+    assessment: { ...savedAssessment, findings: 123 },
+  },
+]) {
+  test(`rejects ${name} in the assessment detail contract`, async ({
+    page,
+    services,
+  }) => {
+    services.getClaimDetails = (route) =>
+      route.fulfill({ json: { ...fictionalClaimDetails, assessment } });
+    await page.goto('/');
+    expect(await getDetails(page)).toMatchObject({ error: 'ZodError' });
+  });
+}
+
 for (const assignedAssessor of [
   undefined,
   { id: 'invalid', displayName: 'Fictional Assessor' },

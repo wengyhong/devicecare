@@ -18,6 +18,10 @@ import type { StaffRequest } from '../auth/staff-request.js';
 import { ClaimsService } from './claims.service.js';
 import { listClaimsSchema } from './list-claims.schema.js';
 import type { ListClaimsInput } from './list-claims.schema.js';
+import { beginAssessmentSchema } from './begin-assessment.schema.js';
+import type { BeginAssessmentInput } from './begin-assessment.schema.js';
+import { completeAssessmentSchema } from './complete-assessment.schema.js';
+import type { CompleteAssessmentInput } from './complete-assessment.schema.js';
 import {
   AssignAssessorInput,
   assignAssessorSchema,
@@ -135,6 +139,19 @@ export class ClaimsController {
               id: response.assignedAssessor.id,
               displayName: response.assignedAssessor.displayName,
             },
+      assessment:
+        response.assessment === null
+          ? null
+          : {
+              id: response.assessment.id,
+              assessorId: response.assessment.assessorId,
+              findings: response.assessment.findings,
+              createdAt: response.assessment.createdAt.toISOString(),
+              assessor: {
+                id: response.assessment.assessor.id,
+                displayName: response.assessment.assessor.displayName,
+              },
+            },
       purchase: {
         id: response.purchaseRecord.id,
         purchasedOn: response.purchaseRecord.purchasedOn
@@ -144,6 +161,54 @@ export class ClaimsController {
         device: response.purchaseRecord.device,
         store: response.purchaseRecord.store,
       },
+    };
+  }
+
+  @Patch(':id/assessment/complete')
+  async completeAssessment(
+    @Param('id', new ParseUUIDPipe()) claimId: string,
+    @Body(new ZodValidationPipe(completeAssessmentSchema))
+    input: CompleteAssessmentInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+    const claim = await this.claimService.completeAssessment(
+      claimId,
+      input,
+      request.staff,
+    );
+    return {
+      id: claim.id,
+      status: claim.status,
+      version: claim.version,
+      assignedAssessorId: claim.assignedAssessorId,
+      assessment: {
+        id: claim.assessment.id,
+        assessorId: claim.assessment.assessorId,
+        findings: claim.assessment.findings,
+        createdAt: claim.assessment.createdAt.toISOString(),
+      },
+    };
+  }
+
+  @Patch(':id/assessment/start')
+  async beginAssessment(
+    @Param('id', new ParseUUIDPipe()) claimId: string,
+    @Body(new ZodValidationPipe(beginAssessmentSchema))
+    input: BeginAssessmentInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+    const claim = await this.claimService.beginAssessment(
+      claimId,
+      input,
+      request.staff,
+    );
+    return {
+      id: claim.id,
+      status: claim.status,
+      version: claim.version,
+      assignedAssessorId: claim.assignedAssessorId,
     };
   }
 

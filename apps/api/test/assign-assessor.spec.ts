@@ -120,7 +120,7 @@ describe('Assign assessor transaction orchestration', () => {
       expect(updateMany).toHaveBeenCalledTimes(1);
       expect(updateMany).toHaveBeenCalledWith({
         where: { id: claimId, version: 3, status: ClaimStatus.SUBMITTED },
-        data: { assignedAssessorId: assessorId, version: { increment: 1 } },
+        data: { assignedAssessorId: assessorId, version: 4 },
       });
       expect(createHistory).toHaveBeenCalledTimes(1);
       expect(createHistory).toHaveBeenCalledWith({

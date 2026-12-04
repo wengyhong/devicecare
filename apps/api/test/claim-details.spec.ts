@@ -38,6 +38,7 @@ describe('Claim detail lookup', () => {
     updatedAt: timestamp,
     resolvedAt: null,
     assignedAssessor: null,
+    assessment: null,
     purchaseRecord: {
       id: '44444444-4444-4444-8444-444444444444',
       purchasedOn: new Date('2026-12-01T00:00:00Z'),
@@ -92,6 +93,15 @@ describe('Claim detail lookup', () => {
         updatedAt: true,
         resolvedAt: true,
         assignedAssessor: { select: { id: true, displayName: true } },
+        assessment: {
+          select: {
+            id: true,
+            assessorId: true,
+            findings: true,
+            createdAt: true,
+            assessor: { select: { id: true, displayName: true } },
+          },
+        },
         purchaseRecord: {
           select: {
             id: true,

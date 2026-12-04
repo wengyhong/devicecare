@@ -114,6 +114,9 @@ describe('Scoped claim reads with PostgreSQL', () => {
     await prisma.claimHistory.deleteMany({
       where: { claimId: { in: claimIds } },
     });
+    await prisma.assessment.deleteMany({
+      where: { claimId: { in: claimIds } },
+    });
     await prisma.claim.deleteMany({ where: { id: { in: claimIds } } });
     await prisma.purchaseRecord.deleteMany({
       where: { id: { in: purchaseIds } },
@@ -139,6 +142,487 @@ describe('Scoped claim reads with PostgreSQL', () => {
       return a < b ? 1 : -1;
     });
   }
+
+  describe('Assessment completion transactions', () => {
+    const findings =
+      'Fictional device does not power on.\nCharging port is damaged.';
+    beforeEach(async () => {
+      await prisma.claim.update({
+        where: { id: claimIds[1] },
+        data: { version: 2 },
+      });
+      await prisma.claimHistory.createMany({
+        data: [
+          {
+            claimId: claimIds[1],
+            actorId: staffIds[0],
+            claimVersion: 1,
+            action: ClaimHistoryAction.CLAIM_SUBMITTED,
+            fromStatus: null,
+            toStatus: ClaimStatus.SUBMITTED,
+            changes: {},
+          },
+          {
+            claimId: claimIds[1],
+            actorId: staffIds[2],
+            claimVersion: 2,
+            action: ClaimHistoryAction.ASSESSMENT_STARTED,
+            fromStatus: ClaimStatus.SUBMITTED,
+            toStatus: ClaimStatus.ASSESSMENT,
+            changes: { assignedAssessorId: staffIds[2] },
+          },
+        ],
+      });
+    });
+
+    it('saves one assessment, moves to Decision Pending and records matching findings in history', async () => {
+      const result = await service.completeAssessment(
+        claimIds[1],
+        { expectedVersion: 2, findings },
+        access(2, []),
+      );
+      expect(result).toMatchObject({
+        id: claimIds[1],
+        status: ClaimStatus.DECISION_PENDING,
+        version: 3,
+        assignedAssessorId: staffIds[2],
+      });
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[1] } }),
+      ).toMatchObject({ status: result.status, version: result.version });
+      const assessment = await prisma.assessment.findUniqueOrThrow({
+        where: { claimId: claimIds[1] },
+      });
+      expect(result.assessment).toEqual(assessment);
+      expect(assessment).toMatchObject({
+        claimId: claimIds[1],
+        assessorId: staffIds[2],
+        findings,
+      });
+      const history = await service.findHistory(claimIds[1], access(2, []));
+      expect(history.map((entry) => entry.claimVersion)).toEqual([3, 2, 1]);
+      expect(history[0]).toMatchObject({
+        action: ClaimHistoryAction.ASSESSMENT_COMPLETED,
+        fromStatus: ClaimStatus.ASSESSMENT,
+        toStatus: ClaimStatus.DECISION_PENDING,
+        actor: { id: staffIds[2] },
+        changes: { assessmentId: assessment.id, findings: assessment.findings },
+      });
+    });
+
+    it.each(['unassigned', 'another assessor', 'missing'])(
+      'rejects an %s claim without saving findings',
+      async (scenario) => {
+        const targetId =
+          scenario === 'unassigned'
+            ? claimIds[0]
+            : scenario === 'missing'
+              ? randomUUID()
+              : claimIds[1];
+        const caller =
+          scenario === 'another assessor'
+            ? access(3, storeIds)
+            : access(2, storeIds);
+        await expect(
+          service.completeAssessment(
+            targetId,
+            { expectedVersion: 2, findings },
+            caller,
+          ),
+        ).rejects.toMatchObject({ status: 404 });
+        expect(
+          await prisma.assessment.count({
+            where: { claimId: { in: claimIds } },
+          }),
+        ).toBe(0);
+        expect(
+          await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[1] } }),
+        ).toMatchObject({ status: ClaimStatus.ASSESSMENT, version: 2 });
+        expect(
+          await prisma.claimHistory.count({ where: { claimId: claimIds[1] } }),
+        ).toBe(2);
+      },
+    );
+
+    it.each([0, 1, 2, 4])(
+      'returns the saved assessment through the existing claim scope for permitted profile %s',
+      async (index) => {
+        const completed = await service.completeAssessment(
+          claimIds[1],
+          { expectedVersion: 2, findings },
+          access(2, []),
+        );
+        const details = await service.findDetails(claimIds[1], access(index));
+        expect(details.assessment).toEqual({
+          id: completed.assessment.id,
+          assessorId: staffIds[2],
+          findings,
+          createdAt: completed.assessment.createdAt,
+          assessor: { id: staffIds[2], displayName: 'Fictional List Staff' },
+        });
+      },
+    );
+
+    it.each([0, 1])(
+      'denies cross-store reads of completed assessment for profile %s',
+      async (index) => {
+        await service.completeAssessment(
+          claimIds[1],
+          { expectedVersion: 2, findings },
+          access(2, []),
+        );
+        await expect(
+          service.findDetails(claimIds[1], access(index, [storeIds[1]])),
+        ).rejects.toMatchObject({ status: 404 });
+      },
+    );
+
+    it('retains the recorded assessor when the profile later becomes inactive', async () => {
+      await service.completeAssessment(
+        claimIds[1],
+        { expectedVersion: 2, findings },
+        access(2, []),
+      );
+      await prisma.staffProfile.update({
+        where: { id: staffIds[2] },
+        data: { isActive: false },
+      });
+      const details = await service.findDetails(claimIds[1], access(4, []));
+      expect(details.assessment?.assessor).toEqual({
+        id: staffIds[2],
+        displayName: 'Fictional List Staff',
+      });
+    });
+
+    it('rejects a stale version without inserting an assessment', async () => {
+      await expect(
+        service.completeAssessment(
+          claimIds[1],
+          { expectedVersion: 1, findings },
+          access(2, []),
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(
+        await prisma.assessment.count({ where: { claimId: claimIds[1] } }),
+      ).toBe(0);
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[1] } }),
+      ).toBe(2);
+    });
+
+    it('rejects a second completion without changing the saved findings or version', async () => {
+      await service.completeAssessment(
+        claimIds[1],
+        { expectedVersion: 2, findings },
+        access(2, []),
+      );
+      await expect(
+        service.completeAssessment(
+          claimIds[1],
+          { expectedVersion: 3, findings: 'Replacement fictional findings' },
+          access(2, []),
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(
+        await prisma.assessment.findMany({ where: { claimId: claimIds[1] } }),
+      ).toEqual([expect.objectContaining({ findings })]);
+      expect(
+        (await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[1] } }))
+          .version,
+      ).toBe(3);
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[1] } }),
+      ).toBe(3);
+    });
+
+    it('rolls back the claim update when assessment insertion fails', async () => {
+      // Reserve the unique claim assessment as deliberate fault injection.
+      const existing = await prisma.assessment.create({
+        data: {
+          claimId: claimIds[1],
+          assessorId: staffIds[2],
+          findings: 'Existing fictional assessment fixture',
+        },
+      });
+      const before = await prisma.claim.findUniqueOrThrow({
+        where: { id: claimIds[1] },
+      });
+      await expect(
+        service.completeAssessment(
+          claimIds[1],
+          { expectedVersion: 2, findings },
+          access(2, []),
+        ),
+      ).rejects.toMatchObject({ code: 'P2002' });
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[1] } }),
+      ).toEqual(before);
+      expect(
+        await prisma.assessment.findMany({ where: { claimId: claimIds[1] } }),
+      ).toEqual([existing]);
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[1] } }),
+      ).toBe(2);
+    });
+
+    it('rolls back the claim update and assessment insert when history insertion fails', async () => {
+      // Reserve the next audit version to force the third write to fail.
+      await prisma.claimHistory.create({
+        data: {
+          claimId: claimIds[1],
+          actorId: staffIds[2],
+          claimVersion: 3,
+          action: ClaimHistoryAction.ASSESSMENT_COMPLETED,
+          fromStatus: ClaimStatus.ASSESSMENT,
+          toStatus: ClaimStatus.DECISION_PENDING,
+          changes: {},
+        },
+      });
+      const before = await prisma.claim.findUniqueOrThrow({
+        where: { id: claimIds[1] },
+      });
+      await expect(
+        service.completeAssessment(
+          claimIds[1],
+          { expectedVersion: 2, findings },
+          access(2, []),
+        ),
+      ).rejects.toMatchObject({ code: 'P2002' });
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[1] } }),
+      ).toEqual(before);
+      expect(
+        await prisma.assessment.count({ where: { claimId: claimIds[1] } }),
+      ).toBe(0);
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[1] } }),
+      ).toBe(3);
+    });
+
+    it('accepts only one competing completion and retains its findings in the assessment and audit', async () => {
+      const competingFindings = [findings, 'A different fictional assessment'];
+      const results = await Promise.allSettled(
+        competingFindings.map((value) =>
+          service.completeAssessment(
+            claimIds[1],
+            { expectedVersion: 2, findings: value },
+            access(2, []),
+          ),
+        ),
+      );
+      expect(
+        results.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      expect(
+        results.find((result) => result.status === 'rejected')?.reason,
+      ).toMatchObject({ status: 409 });
+      const assessment = await prisma.assessment.findUniqueOrThrow({
+        where: { claimId: claimIds[1] },
+      });
+      expect(competingFindings).toContain(assessment.findings);
+      expect(
+        await prisma.assessment.count({ where: { claimId: claimIds[1] } }),
+      ).toBe(1);
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[1] } }),
+      ).toMatchObject({ status: ClaimStatus.DECISION_PENDING, version: 3 });
+      const history = await service.findHistory(claimIds[1], access(2, []));
+      expect(history).toHaveLength(3);
+      expect(history[0].changes).toEqual({
+        assessmentId: assessment.id,
+        findings: assessment.findings,
+      });
+    });
+  });
+
+  describe('Beginning assessment transactions', () => {
+    beforeEach(async () => {
+      await prisma.claimHistory.create({
+        data: {
+          claimId: claimIds[2],
+          actorId: staffIds[0],
+          claimVersion: 1,
+          action: ClaimHistoryAction.CLAIM_SUBMITTED,
+          fromStatus: null,
+          toStatus: ClaimStatus.SUBMITTED,
+          changes: { description: 'Fictional assessment-start fixture' },
+        },
+      });
+    });
+
+    it('changes the assigned claim status and writes matching reference values in history', async () => {
+      const result = await service.beginAssessment(
+        claimIds[2],
+        { expectedVersion: 1 },
+        access(2, []),
+      );
+      expect(result).toEqual({
+        id: claimIds[2],
+        status: ClaimStatus.ASSESSMENT,
+        version: 2,
+        assignedAssessorId: staffIds[2],
+      });
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[2] } }),
+      ).toMatchObject(result);
+      const history = await service.findHistory(claimIds[2], access(2, []));
+      expect(history.map((entry) => entry.claimVersion)).toEqual([2, 1]);
+      expect(history[0]).toMatchObject({
+        action: ClaimHistoryAction.ASSESSMENT_STARTED,
+        fromStatus: ClaimStatus.SUBMITTED,
+        toStatus: ClaimStatus.ASSESSMENT,
+        actor: { id: staffIds[2] },
+        changes: { assignedAssessorId: staffIds[2] },
+      });
+    });
+
+    it.each(['unassigned', 'another assessor', 'missing'])(
+      'returns 404 for an %s claim without writing',
+      async (scenario) => {
+        const targetId =
+          scenario === 'unassigned'
+            ? claimIds[0]
+            : scenario === 'missing'
+              ? randomUUID()
+              : claimIds[2];
+        const caller =
+          scenario === 'another assessor'
+            ? access(3, storeIds)
+            : access(2, storeIds);
+        await expect(
+          service.beginAssessment(targetId, { expectedVersion: 1 }, caller),
+        ).rejects.toMatchObject({ status: 404 });
+        expect(
+          await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[2] } }),
+        ).toMatchObject({ status: ClaimStatus.SUBMITTED, version: 1 });
+        expect(
+          await prisma.claimHistory.count({ where: { claimId: claimIds[2] } }),
+        ).toBe(1);
+      },
+    );
+
+    it('rejects a repeated start with the new version and leaves one start event', async () => {
+      await service.beginAssessment(
+        claimIds[2],
+        { expectedVersion: 1 },
+        access(2, []),
+      );
+      await expect(
+        service.beginAssessment(
+          claimIds[2],
+          { expectedVersion: 2 },
+          access(2, []),
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[2] } }),
+      ).toBe(2);
+      expect(
+        (await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[2] } }))
+          .version,
+      ).toBe(2);
+    });
+
+    it('rolls back the status and version when inserting history fails', async () => {
+      // Deliberate fault injection: reserve the next history version so its
+      // unique constraint fails after the claim UPDATE, exercising real rollback.
+      await prisma.claimHistory.create({
+        data: {
+          claimId: claimIds[2],
+          actorId: staffIds[2],
+          claimVersion: 2,
+          action: ClaimHistoryAction.ASSESSMENT_STARTED,
+          fromStatus: ClaimStatus.SUBMITTED,
+          toStatus: ClaimStatus.ASSESSMENT,
+          changes: {},
+        },
+      });
+      const before = await prisma.claim.findUniqueOrThrow({
+        where: { id: claimIds[2] },
+      });
+      await expect(
+        service.beginAssessment(
+          claimIds[2],
+          { expectedVersion: 1 },
+          access(2, []),
+        ),
+      ).rejects.toMatchObject({ code: 'P2002' });
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[2] } }),
+      ).toEqual(before);
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[2] } }),
+      ).toBe(2);
+    });
+
+    it('allows only one of two competing assessment-start requests', async () => {
+      const results = await Promise.allSettled([
+        service.beginAssessment(
+          claimIds[2],
+          { expectedVersion: 1 },
+          access(2, []),
+        ),
+        service.beginAssessment(
+          claimIds[2],
+          { expectedVersion: 1 },
+          access(2, []),
+        ),
+      ]);
+      expect(
+        results.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      const rejected = results.find((result) => result.status === 'rejected');
+      expect(rejected?.reason).toMatchObject({ status: 409 });
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[2] } }),
+      ).toMatchObject({
+        status: ClaimStatus.ASSESSMENT,
+        version: 2,
+        assignedAssessorId: staffIds[2],
+      });
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[2] } }),
+      ).toBe(2);
+    });
+
+    it('prevents assessment start and reassignment from both succeeding for the same version', async () => {
+      const results = await Promise.allSettled([
+        service.beginAssessment(
+          claimIds[2],
+          { expectedVersion: 1 },
+          access(2, []),
+        ),
+        service.assignAssessor(
+          claimIds[2],
+          { assessorId: staffIds[3], expectedVersion: 1 },
+          access(4, []),
+        ),
+      ]);
+      expect(
+        results.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      const rejected = results.find((result) => result.status === 'rejected');
+      // If reassignment wins before the scoped read, the former assessor gets
+      // 404; a request that loses after reading the claim gets a 409 conflict.
+      expect([404, 409]).toContain(rejected?.reason.status);
+      const saved = await prisma.claim.findUniqueOrThrow({
+        where: { id: claimIds[2] },
+      });
+      expect(saved.version).toBe(2);
+      const history = await service.findHistory(claimIds[2], access(4, []));
+      expect(history).toHaveLength(2);
+      if (saved.status === ClaimStatus.ASSESSMENT) {
+        expect(saved.assignedAssessorId).toBe(staffIds[2]);
+        expect(history[0].action).toBe(ClaimHistoryAction.ASSESSMENT_STARTED);
+      } else {
+        expect(saved).toMatchObject({
+          status: ClaimStatus.SUBMITTED,
+          assignedAssessorId: staffIds[3],
+        });
+        expect(history[0].action).toBe(ClaimHistoryAction.ASSESSOR_ASSIGNED);
+      }
+    });
+  });
 
   describe('Assignable assessor directory', () => {
     it('returns only active warehouse staff and orders matching names by ID', async () => {
@@ -519,6 +1003,7 @@ describe('Scoped claim reads with PostgreSQL', () => {
           updatedAt: expect.any(Date),
           resolvedAt: null,
           assignedAssessor: null,
+          assessment: null,
           purchaseRecord: {
             id: purchaseIds[0],
             purchasedOn: new Date('2026-12-01T00:00:00Z'),
