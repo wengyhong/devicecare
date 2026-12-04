@@ -81,6 +81,7 @@ export const fictionalClaimDetails = {
   createdAt: fictionalCreatedClaim.createdAt,
   updatedAt: fictionalCreatedClaim.createdAt,
   resolvedAt: null,
+  assignedAssessor: null,
   purchase: {
     id: fictionalRegisteredDevice.purchase.id,
     purchasedOn: fictionalRegisteredDevice.purchase.purchasedOn,
@@ -96,7 +97,38 @@ export const fictionalClaimDetails = {
     },
   },
 };
+export const fictionalClaimHistory = [
+  {
+    id: '99999999-9999-4999-8999-999999999999',
+    claimVersion: 1,
+    action: 'CLAIM_SUBMITTED',
+    fromStatus: null,
+    toStatus: 'SUBMITTED',
+    createdAt: fictionalCreatedClaim.createdAt,
+    actor: { id: fictionalStaff.staffId, displayName: 'Fictional Store Staff' },
+    changes: {
+      purchaseRecordId: fictionalCreatedClaim.purchaseRecordId,
+      type: fictionalCreatedClaim.type,
+      description: fictionalCreatedClaim.description,
+      policyVersion: 'v1',
+      evaluationDate: '2026-12-03',
+      purchaseDate: '2026-12-02',
+      warrantyMonths: 12,
+      returnWindowDays: 14,
+    },
+  },
+];
+
 type MockServices = {
+  getAssignableAssessors: Handler;
+  assignAssessor: Handler;
+  assessorDirectoryCalls: { authorization: string | undefined }[];
+  assignmentCalls: {
+    url: string;
+    method: string;
+    authorization: string | undefined;
+    body: unknown;
+  }[];
   session: ReturnType<typeof createFictionalSession>;
   signIn: Handler;
   staff: Handler;
@@ -113,6 +145,12 @@ type MockServices = {
   createClaim: Handler;
   getClaims: Handler;
   getClaimDetails: Handler;
+  getClaimHistory: Handler;
+  claimHistoryCalls: {
+    url: string;
+    authorization: string | undefined;
+    method: string;
+  }[];
   claimDetailCalls: {
     url: string;
     authorization: string | undefined;
@@ -183,6 +221,22 @@ export const test = base.extend<{ services: MockServices }>({
     async ({ page }, use) => {
       const session = createFictionalSession();
       const services: MockServices = {
+        getAssignableAssessors: (route) =>
+          route.fulfill({
+            json: [
+              {
+                id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                displayName: 'Fictional Assessor A',
+              },
+              {
+                id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+                displayName: 'Fictional Assessor B',
+              },
+            ],
+          }),
+        assignAssessor: (route) => route.fulfill({ status: 500 }),
+        assessorDirectoryCalls: [],
+        assignmentCalls: [],
         session,
         signIn: (route) => route.fulfill({ json: session }),
         staff: (route) => route.fulfill({ json: fictionalStaff }),
@@ -222,6 +276,9 @@ export const test = base.extend<{ services: MockServices }>({
         getClaimDetails: (route) =>
           route.fulfill({ json: fictionalClaimDetails }),
         claimDetailCalls: [],
+        getClaimHistory: (route) =>
+          route.fulfill({ json: fictionalClaimHistory }),
+        claimHistoryCalls: [],
         signInCalls: [],
         staffTokens: [],
         signOutScopes: [],
@@ -242,10 +299,37 @@ export const test = base.extend<{ services: MockServices }>({
             status: 204,
             headers: {
               'access-control-allow-origin': appOrigin,
-              'access-control-allow-methods': 'GET,POST,OPTIONS',
+              'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS',
               'access-control-allow-headers': '*',
             },
           });
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          url.pathname === '/api/claims/assignable-assessors' &&
+          request.method() === 'GET'
+        ) {
+          services.assessorDirectoryCalls.push({
+            authorization: request.headers().authorization,
+          });
+          await services.getAssignableAssessors(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          url.pathname.startsWith('/api/claims/') &&
+          url.pathname.endsWith('/assessor') &&
+          url.pathname.split('/').length === 5 &&
+          request.method() === 'PATCH'
+        ) {
+          services.assignmentCalls.push({
+            url: request.url(),
+            method: request.method(),
+            authorization: request.headers().authorization,
+            body: request.postDataJSON(),
+          });
+          await services.assignAssessor(route);
           return;
         }
         if (url.origin === apiOrigin && url.pathname === '/api/health') {
@@ -307,6 +391,21 @@ export const test = base.extend<{ services: MockServices }>({
             method: request.method(),
           });
           await services.getClaims(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          url.pathname.startsWith('/api/claims/') &&
+          url.pathname.endsWith('/history') &&
+          url.pathname.split('/').length === 5 &&
+          request.method() === 'GET'
+        ) {
+          services.claimHistoryCalls.push({
+            url: request.url(),
+            authorization: request.headers().authorization,
+            method: request.method(),
+          });
+          await services.getClaimHistory(route);
           return;
         }
         if (

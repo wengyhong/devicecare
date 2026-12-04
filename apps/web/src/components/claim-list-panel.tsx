@@ -10,9 +10,14 @@ import { ClaimDetailsPanel } from './claim-details-panel';
 type Props = {
   accessToken: string;
   refreshVersion?: number;
+  canAssignAssessor: boolean;
 };
 
-export function ClaimListPanel({ accessToken, refreshVersion = 0 }: Props) {
+export function ClaimListPanel({
+  accessToken,
+  refreshVersion = 0,
+  canAssignAssessor,
+}: Props) {
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
   const [query, setQuery] = useState<GetClaimsQuery>({ page: 1, pageSize: 20 });
   const [refreshKey, setRefreshKey] = useState(0);
@@ -136,6 +141,7 @@ export function ClaimListPanel({ accessToken, refreshVersion = 0 }: Props) {
       </section>
       <ClaimDetailsPanel
         accessToken={accessToken}
+        canAssignAssessor={canAssignAssessor}
         claimId={selectedClaimId}
         onClose={() => setSelectedClaimId(null)}
       />

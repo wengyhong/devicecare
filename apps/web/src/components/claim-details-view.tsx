@@ -30,6 +30,10 @@ export function ClaimDetailsView({ claim }: Props) {
         <dd>{statusLabels[claim.status]}</dd>
       </div>
       <div className="sm:col-span-2">
+        <dt className={labelClassName}>Current assessor</dt>
+        <dd>{claim.assignedAssessor?.displayName ?? 'Not assigned'}</dd>
+      </div>
+      <div className="sm:col-span-2">
         <dt className={labelClassName}>Description</dt>
         <dd className="whitespace-pre-wrap">{claim.description}</dd>
       </div>

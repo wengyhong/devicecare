@@ -89,6 +89,38 @@ test('accepts Return details and preserves a leap-day purchase date', async ({
   expect(await getDetails(page)).toEqual({ result: { status: 'ready', data } });
 });
 
+test('accepts the assigned assessor ID and display name', async ({
+  page,
+  services,
+}) => {
+  const data = {
+    ...fictionalClaimDetails,
+    assignedAssessor: {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      displayName: 'Fictional Warehouse Staff',
+    },
+  };
+  services.getClaimDetails = (route) => route.fulfill({ json: data });
+  await page.goto('/');
+  expect(await getDetails(page)).toEqual({ result: { status: 'ready', data } });
+});
+
+for (const assignedAssessor of [
+  undefined,
+  { id: 'invalid', displayName: 'Fictional Assessor' },
+  { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', displayName: '' },
+]) {
+  test(`rejects a missing or malformed current assessor: ${JSON.stringify(assignedAssessor)}`, async ({
+    page,
+    services,
+  }) => {
+    services.getClaimDetails = (route) =>
+      route.fulfill({ json: { ...fictionalClaimDetails, assignedAssessor } });
+    await page.goto('/');
+    expect(await getDetails(page)).toMatchObject({ error: 'ZodError' });
+  });
+}
+
 for (const [status, expected] of [
   [400, 'invalid'],
   [401, 'unauthenticated'],

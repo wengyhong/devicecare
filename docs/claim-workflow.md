@@ -1,6 +1,6 @@
 # Claim workflow
 
-This document defines the first-release workflow for DeviceCare's fictional returns and warranty process. It is a design specification; the claim models, transition enforcement, and permission checks have not been implemented yet.
+This document defines the first-release workflow for DeviceCare's fictional returns and warranty process. Claim models, submission with initial audit history, scoped list/detail/history reads, and the admin assessor-directory/assignment APIs and frontend are implemented. Assessment, decision, resolution, and their remaining transition/concurrency enforcement await implementation and verification.
 
 ## Status and decision
 
@@ -35,6 +35,19 @@ Only the transitions listed above are allowed. No other skips, backward moves, o
 - The exact role permissions and claim-access scope must be defined in the permission matrix before implementing protected operations. Warehouse assignment alone does not grant decision authority.
 - Concurrency handling must prevent conflicting requests from applying incompatible transitions or recording multiple final decisions.
 - All operations use fictional policy. The initial version performs no real refunds, payment processing, or customer-message delivery.
+
+## Assessor assignment
+
+These first-release rules are implemented in the assignment service and API. Service/HTTP tests cover the request boundary, while PostgreSQL tests verify assignment history, rollback on history failure, and competing writes. The assignment frontend is covered by mocked browser tests, including reassignment with the refreshed claim version and current-assessor display. The developer confirmed live warehouse access to the assigned claim, its current assessor and assignment history, and absence of admin assignment controls. The full assessment/decision/resolution walkthrough remains pending.
+
+- Only admins can assign or reassign an assessor.
+- The target must be active warehouse staff.
+- Assignment is allowed only while the claim is Submitted and leaves its status unchanged.
+- The request must contain the version the admin last viewed (`expectedVersion`). A stale version produces HTTP 409 Conflict.
+- Selecting the already assigned assessor returns the unchanged claim without incrementing its version or adding history. Admin access, target eligibility, version, and status checks still apply.
+- A changed assignment increments the claim version and appends an `ASSESSOR_ASSIGNED` history entry at the new version, recording the previous and new assessor IDs. For an initial assignment, the previous assessor ID is `null`.
+- The assignment update and history entry must succeed or fail together in one database transaction. The history actor is the admin making the change.
+- The database update must check the expected version and Submitted status again to prevent a competing request from overwriting a newer change. If that conditional update changes no claim, the operation fails with HTTP 409 Conflict and creates no history entry.
 
 ## Journey checks
 

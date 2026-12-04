@@ -3,14 +3,22 @@ import type { ReactNode } from 'react';
 import { useClaimDetails } from '@/hooks/use-claim-details';
 import { Button } from '@/components/ui/button';
 import { ClaimDetailsView } from './claim-details-view';
+import { ClaimHistoryPanel } from './claim-history-panel';
+import { AssessorAssignmentForm } from './assessor-assignment-form';
 
 type Props = {
   accessToken: string;
   claimId: string | null;
   onClose: () => void;
+  canAssignAssessor: boolean;
 };
 
-export function ClaimDetailsPanel({ accessToken, claimId, onClose }: Props) {
+export function ClaimDetailsPanel({
+  accessToken,
+  claimId,
+  onClose,
+  canAssignAssessor,
+}: Props) {
   const [refreshKey, setRefreshKey] = useState(0);
   const result = useClaimDetails(accessToken, claimId, refreshKey);
   let content: ReactNode;
@@ -44,7 +52,25 @@ export function ClaimDetailsPanel({ accessToken, claimId, onClose }: Props) {
       content = <p role="alert">{result.message}</p>;
       break;
     case 'ready':
-      content = <ClaimDetailsView claim={result.data} />;
+      content = (
+        <>
+          <ClaimDetailsView claim={result.data} />
+          {canAssignAssessor && result.data.status === 'SUBMITTED' && (
+            <AssessorAssignmentForm
+              key={`${result.data.id}:${result.data.version}`}
+              claimId={result.data.id}
+              expectedVersion={result.data.version}
+              accessToken={accessToken}
+              onAssigned={() => setRefreshKey((current) => current + 1)}
+            />
+          )}
+          <ClaimHistoryPanel
+            key={result.data.id}
+            accessToken={accessToken}
+            claimId={result.data.id}
+          />
+        </>
+      );
       break;
   }
 

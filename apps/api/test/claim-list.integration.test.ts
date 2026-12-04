@@ -13,6 +13,7 @@ import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import { ClaimsService } from '../src/claims/claims.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import {
+  ClaimHistoryAction,
   ClaimStatus,
   ClaimType,
   StaffRole,
@@ -110,6 +111,9 @@ describe('Scoped claim reads with PostgreSQL', () => {
   });
 
   afterEach(async () => {
+    await prisma.claimHistory.deleteMany({
+      where: { claimId: { in: claimIds } },
+    });
     await prisma.claim.deleteMany({ where: { id: { in: claimIds } } });
     await prisma.purchaseRecord.deleteMany({
       where: { id: { in: purchaseIds } },
@@ -136,7 +140,371 @@ describe('Scoped claim reads with PostgreSQL', () => {
     });
   }
 
+  describe('Assignable assessor directory', () => {
+    it('returns only active warehouse staff and orders matching names by ID', async () => {
+      const result = await service.listAssignableAssessors(access(4, []));
+      const fixtureEntries = result.filter((entry) =>
+        staffIds.includes(entry.id),
+      );
+      expect(fixtureEntries).toEqual(
+        [staffIds[2], staffIds[3]]
+          .sort()
+          .map((id) => ({ id, displayName: 'Fictional List Staff' })),
+      );
+      expect(
+        fixtureEntries.every(
+          (entry) => Object.keys(entry).sort().join(',') === 'displayName,id',
+        ),
+      ).toBe(true);
+    });
+    it('orders names before using IDs as a tie breaker', async () => {
+      await prisma.staffProfile.update({
+        where: { id: staffIds[2] },
+        data: { displayName: 'Z Fictional Assessor' },
+      });
+      await prisma.staffProfile.update({
+        where: { id: staffIds[3] },
+        data: { displayName: 'A Fictional Assessor' },
+      });
+      const result = await service.listAssignableAssessors(access(4, []));
+      expect(
+        result
+          .filter((entry) => staffIds.includes(entry.id))
+          .map((entry) => entry.id),
+      ).toEqual([staffIds[3], staffIds[2]]);
+    });
+    it('excludes warehouse profiles that are inactive', async () => {
+      await prisma.staffProfile.updateMany({
+        where: { id: { in: [staffIds[2], staffIds[3]] } },
+        data: { isActive: false },
+      });
+      const result = await service.listAssignableAssessors(access(4, []));
+      expect(result.filter((entry) => staffIds.includes(entry.id))).toEqual([]);
+    });
+  });
+
+  describe('Assessor assignment transactions', () => {
+    beforeEach(async () => {
+      await prisma.claimHistory.create({
+        data: {
+          claimId: claimIds[0],
+          actorId: staffIds[0],
+          claimVersion: 1,
+          action: ClaimHistoryAction.CLAIM_SUBMITTED,
+          fromStatus: null,
+          toStatus: ClaimStatus.SUBMITTED,
+          changes: { description: 'Fictional assignment fixture' },
+        },
+      });
+    });
+
+    it('persists initial assignment and reassignment with consecutive audit versions', async () => {
+      const first = await service.assignAssessor(
+        claimIds[0],
+        { assessorId: staffIds[2], expectedVersion: 1 },
+        access(4, []),
+      );
+      expect(first).toMatchObject({
+        version: 2,
+        status: ClaimStatus.SUBMITTED,
+        assignedAssessorId: staffIds[2],
+      });
+      expect(
+        (await service.findDetails(claimIds[0], access(4, [])))
+          .assignedAssessor,
+      ).toEqual({ id: staffIds[2], displayName: 'Fictional List Staff' });
+      await service.assignAssessor(
+        claimIds[0],
+        { assessorId: staffIds[3], expectedVersion: 2 },
+        access(4, []),
+      );
+      expect(
+        await prisma.claim.findUnique({ where: { id: claimIds[0] } }),
+      ).toMatchObject({
+        version: 3,
+        status: ClaimStatus.SUBMITTED,
+        assignedAssessorId: staffIds[3],
+      });
+      const history = await prisma.claimHistory.findMany({
+        where: { claimId: claimIds[0] },
+        orderBy: { claimVersion: 'asc' },
+      });
+      expect(history.map((entry) => entry.claimVersion)).toEqual([1, 2, 3]);
+      expect(history[1]).toMatchObject({
+        actorId: staffIds[4],
+        action: ClaimHistoryAction.ASSESSOR_ASSIGNED,
+        fromStatus: ClaimStatus.SUBMITTED,
+        toStatus: ClaimStatus.SUBMITTED,
+        changes: { previousAssessorId: null, assignedAssessorId: staffIds[2] },
+      });
+      expect(history[2]).toMatchObject({
+        actorId: staffIds[4],
+        changes: {
+          previousAssessorId: staffIds[2],
+          assignedAssessorId: staffIds[3],
+        },
+      });
+      expect(
+        (await service.findDetails(claimIds[0], access(4, [])))
+          .assignedAssessor,
+      ).toEqual({ id: staffIds[3], displayName: 'Fictional List Staff' });
+      await expect(
+        service.findDetails(claimIds[0], access(2, [])),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(
+        await service.findDetails(claimIds[0], access(3, [])),
+      ).toMatchObject({ id: claimIds[0] });
+    });
+
+    it('does not update the claim timestamp or append history for an unchanged assignment', async () => {
+      await service.assignAssessor(
+        claimIds[0],
+        { assessorId: staffIds[2], expectedVersion: 1 },
+        access(4, []),
+      );
+      const before = await prisma.claim.findUniqueOrThrow({
+        where: { id: claimIds[0] },
+      });
+      await service.assignAssessor(
+        claimIds[0],
+        { assessorId: staffIds[2], expectedVersion: 2 },
+        access(4, []),
+      );
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[0] } }),
+      ).toEqual(before);
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[0] } }),
+      ).toBe(2);
+    });
+
+    it.each([
+      { role: StaffRole.WAREHOUSE_STAFF, isActive: false },
+      { role: StaffRole.STORE_STAFF, isActive: true },
+      { role: StaffRole.SUPPORT_STAFF, isActive: true },
+      { role: StaffRole.ADMIN, isActive: true },
+    ])(
+      'rejects a target with role $role and active $isActive without writes',
+      async ({ role, isActive }) => {
+        await prisma.staffProfile.update({
+          where: { id: staffIds[2] },
+          data: { role, isActive },
+        });
+        await expect(
+          service.assignAssessor(
+            claimIds[0],
+            { assessorId: staffIds[2], expectedVersion: 1 },
+            access(4, []),
+          ),
+        ).rejects.toMatchObject({ status: 404 });
+        expect(
+          await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[0] } }),
+        ).toMatchObject({ version: 1, assignedAssessorId: null });
+        expect(
+          await prisma.claimHistory.count({ where: { claimId: claimIds[0] } }),
+        ).toBe(1);
+      },
+    );
+
+    it('rejects a nonexistent target without changing the claim', async () => {
+      await expect(
+        service.assignAssessor(
+          claimIds[0],
+          { assessorId: randomUUID(), expectedVersion: 1 },
+          access(4, []),
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[0] } }),
+      ).toMatchObject({ version: 1, assignedAssessorId: null });
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[0] } }),
+      ).toBe(1);
+    });
+
+    it('rolls back the assignment when the history actor foreign key fails', async () => {
+      const before = await prisma.claim.findUniqueOrThrow({
+        where: { id: claimIds[0] },
+      });
+      // A nonexistent actor deliberately forces the history INSERT to fail after
+      // the conditional UPDATE. Authentication is tested separately.
+      await expect(
+        service.assignAssessor(
+          claimIds[0],
+          { assessorId: staffIds[2], expectedVersion: 1 },
+          { ...access(4, []), staffId: randomUUID() },
+        ),
+      ).rejects.toMatchObject({ code: 'P2003' });
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[0] } }),
+      ).toEqual(before);
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[0] } }),
+      ).toBe(1);
+    });
+
+    it('accepts only one competing assignment for the same expected version', async () => {
+      const results = await Promise.allSettled([
+        service.assignAssessor(
+          claimIds[0],
+          { assessorId: staffIds[2], expectedVersion: 1 },
+          access(4, []),
+        ),
+        service.assignAssessor(
+          claimIds[0],
+          { assessorId: staffIds[3], expectedVersion: 1 },
+          access(4, []),
+        ),
+      ]);
+      expect(
+        results.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      const rejected = results.filter((result) => result.status === 'rejected');
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]?.reason).toMatchObject({ status: 409 });
+      const saved = await prisma.claim.findUniqueOrThrow({
+        where: { id: claimIds[0] },
+      });
+      expect(saved).toMatchObject({
+        version: 2,
+        status: ClaimStatus.SUBMITTED,
+      });
+      expect([staffIds[2], staffIds[3]]).toContain(saved.assignedAssessorId);
+      const history = await prisma.claimHistory.findMany({
+        where: { claimId: claimIds[0] },
+        orderBy: { claimVersion: 'asc' },
+      });
+      expect(history.map((entry) => entry.claimVersion)).toEqual([1, 2]);
+      expect(history[1]?.changes).toEqual({
+        previousAssessorId: null,
+        assignedAssessorId: saved.assignedAssessorId,
+      });
+    });
+  });
+
+  describe('Claim history', () => {
+    beforeEach(async () => {
+      // Seed events with identical timestamps to verify version ordering. This is fixture
+      // setup, not an implementation of the assessment transition.
+      await prisma.claim.update({
+        where: { id: claimIds[0] },
+        data: { version: 2, status: ClaimStatus.ASSESSMENT },
+      });
+      await prisma.claimHistory.createMany({
+        data: [
+          {
+            claimId: claimIds[0],
+            actorId: staffIds[2],
+            claimVersion: 2,
+            action: ClaimHistoryAction.ASSESSMENT_STARTED,
+            fromStatus: ClaimStatus.SUBMITTED,
+            toStatus: ClaimStatus.ASSESSMENT,
+            changes: { findings: 'Fictional assessment fixture' },
+            createdAt: timestamp,
+          },
+          {
+            claimId: claimIds[0],
+            actorId: staffIds[0],
+            claimVersion: 1,
+            action: ClaimHistoryAction.CLAIM_SUBMITTED,
+            fromStatus: null,
+            toStatus: ClaimStatus.SUBMITTED,
+            changes: {
+              policyVersion: 'v1',
+              nested: { checked: true },
+              previous: null,
+            },
+            createdAt: timestamp,
+          },
+        ],
+      });
+    });
+    it.each([0, 1, 4])(
+      'returns ordered events and limited actor fields for permitted profile %s',
+      async (index) => {
+        const result = await service.findHistory(claimIds[0], access(index));
+        expect(result.map((entry) => entry.claimVersion)).toEqual([2, 1]);
+        expect(result[1]).toMatchObject({
+          fromStatus: null,
+          toStatus: ClaimStatus.SUBMITTED,
+          changes: {
+            policyVersion: 'v1',
+            nested: { checked: true },
+            previous: null,
+          },
+        });
+        expect(result[1].actor).toEqual({
+          id: staffIds[0],
+          displayName: 'Fictional List Staff',
+        });
+        expect(result[0].actor).toEqual({
+          id: staffIds[2],
+          displayName: 'Fictional List Staff',
+        });
+      },
+    );
+    it.each([0, 1])(
+      'denies cross-store history for profile %s even for the original submitter',
+      async (index) => {
+        await expect(
+          service.findHistory(claimIds[0], access(index, [storeIds[1]])),
+        ).rejects.toMatchObject({ status: 404 });
+      },
+    );
+    it('returns an empty history for an authorised existing claim without events', async () => {
+      expect(await service.findHistory(claimIds[1], access())).toEqual([]);
+    });
+    it('permits the assigned warehouse assessor and denies store membership alone', async () => {
+      await prisma.claim.update({
+        where: { id: claimIds[0] },
+        data: { assignedAssessorId: staffIds[2] },
+      });
+      expect(
+        await service.findHistory(claimIds[0], access(2, [])),
+      ).toHaveLength(2);
+      await expect(
+        service.findHistory(claimIds[0], access(3, storeIds)),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+    it('follows reassignment rather than past authorship of an event', async () => {
+      await prisma.claim.update({
+        where: { id: claimIds[0] },
+        data: { assignedAssessorId: staffIds[3] },
+      });
+      await expect(
+        service.findHistory(claimIds[0], access(2, [])),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(
+        await service.findHistory(claimIds[0], access(3, [])),
+      ).toHaveLength(2);
+    });
+    it('does not grant history access with no store assignments', async () => {
+      await expect(
+        service.findHistory(claimIds[0], access(0, [])),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+    it('returns 404 for a missing Admin target rather than an empty history', async () => {
+      await expect(
+        service.findHistory(randomUUID(), access(4, [])),
+      ).rejects.toMatchObject({ status: 404, message: 'Claim not found' });
+    });
+  });
+
   describe('Claim details', () => {
+    it.each([0, 1, 4])(
+      'includes the current assigned profile for permitted role %s even if that assessor is now inactive',
+      async (index) => {
+        await prisma.staffProfile.update({
+          where: { id: staffIds[2] },
+          data: { isActive: false },
+        });
+        const result = await service.findDetails(claimIds[1], access(index));
+        expect(result.assignedAssessor).toEqual({
+          id: staffIds[2],
+          displayName: 'Fictional List Staff',
+        });
+      },
+    );
     it.each([0, 1])(
       'returns complete selected details for assigned store profile %s',
       async (index) => {
@@ -150,6 +518,7 @@ describe('Scoped claim reads with PostgreSQL', () => {
           createdAt: new Date('2030-12-02T04:00:00Z'),
           updatedAt: expect.any(Date),
           resolvedAt: null,
+          assignedAssessor: null,
           purchaseRecord: {
             id: purchaseIds[0],
             purchasedOn: new Date('2026-12-01T00:00:00Z'),

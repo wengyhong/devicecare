@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { claimSummarySchema } from './claim-list';
+import { assignableAssessorSchema } from './assignable-assessors';
 
 export const claimDetailsSchema = z.object({
   id: z.uuid(),
@@ -10,6 +11,7 @@ export const claimDetailsSchema = z.object({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   resolvedAt: z.iso.datetime().nullable(),
+  assignedAssessor: assignableAssessorSchema.nullable(),
   purchase: z.object({
     id: z.uuid(),
     purchasedOn: z.iso.date(),

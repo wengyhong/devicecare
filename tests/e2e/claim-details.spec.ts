@@ -9,6 +9,34 @@ import {
 } from './helpers/auth-mock.js';
 
 const claim = fictionalClaimDetails;
+test('shows an unassigned claim explicitly', async ({ page }) => {
+  await signIn(page);
+  await select(page);
+  await expect(
+    panel(page).getByText('Current assessor', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    panel(page).getByText('Not assigned', { exact: true }),
+  ).toBeVisible();
+});
+
+test('shows the current assessor name as escaped text', async ({
+  page,
+  services,
+}) => {
+  const name = '<img src=x onerror=alert(1)> Fictional Assessor';
+  services.getClaimDetails = (route) =>
+    route.fulfill({
+      json: {
+        ...claim,
+        assignedAssessor: { id: fictionalStaff.staffId, displayName: name },
+      },
+    });
+  await signIn(page);
+  await select(page);
+  await expect(panel(page).getByText(name, { exact: true })).toBeVisible();
+  await expect(panel(page).locator('img')).toHaveCount(0);
+});
 function panel(page: Page) {
   return page.getByRole('region', { name: 'Claim details', exact: true });
 }
@@ -322,7 +350,11 @@ test('renders descriptions as text and preserves line breaks rather than interpr
     route.fulfill({ json: { ...claim, description } });
   await signIn(page);
   await select(page);
-  const note = panel(page).getByRole('definition').nth(3);
+  const note = panel(page)
+    .locator(':scope > dl')
+    .getByText('Description', { exact: true })
+    .locator('..')
+    .getByRole('definition');
   await expect(note).toHaveText(description);
   await expect(note).toHaveCSS('white-space', 'pre-wrap');
   await expect(panel(page).locator('img')).toHaveCount(0);
@@ -347,7 +379,7 @@ test.describe('Detail dates in local time', () => {
       });
     await signIn(page);
     await select(page);
-    await expect(panel(page).getByRole('definition').nth(8)).toHaveText(
+    await expect(panel(page).getByRole('definition').nth(9)).toHaveText(
       '2024-02-29',
     );
     await expect(panel(page).getByRole('definition').nth(2)).toHaveText(
@@ -356,7 +388,7 @@ test.describe('Detail dates in local time', () => {
     await expect(
       panel(page).getByText('Not resolved', { exact: true }),
     ).toHaveCount(0);
-    const times = panel(page).locator('time');
+    const times = panel(page).locator(':scope > dl time');
     await expect(times).toHaveCount(3);
     await expect(times.first()).toHaveAttribute('datetime', claim.createdAt);
     await expect(times.first()).toContainText('20:00:00');

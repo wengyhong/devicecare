@@ -35,48 +35,66 @@ describe('Foundation API', () => {
     );
   });
 
-  it('allows a registration preflight from the configured frontend origin', async () => {
-    const response = await request(app.getHttpServer())
-      .options('/api/devices')
-      .set('Origin', 'http://127.0.0.1:5173')
-      .set('Access-Control-Request-Method', 'POST')
-      .set('Access-Control-Request-Headers', 'content-type,authorization')
-      .expect(204);
+  it.each([
+    { method: 'POST', path: '/api/devices' },
+    {
+      method: 'PATCH',
+      path: '/api/claims/11111111-1111-4111-8111-111111111111/assessor',
+    },
+  ])(
+    'allows a $method preflight from the configured frontend origin',
+    async ({ method, path }) => {
+      const response = await request(app.getHttpServer())
+        .options(path)
+        .set('Origin', 'http://127.0.0.1:5173')
+        .set('Access-Control-Request-Method', method)
+        .set('Access-Control-Request-Headers', 'content-type,authorization')
+        .expect(204);
 
-    expect(response.headers['access-control-allow-origin']).toBe(
-      'http://127.0.0.1:5173',
-    );
-    expect(
-      response.headers['access-control-allow-methods']
-        .split(',')
-        .map((method: string) => method.trim()),
-    ).toContain('POST');
-    expect(
-      response.headers['access-control-allow-headers']
-        .toLowerCase()
-        .split(',')
-        .map((header: string) => header.trim()),
-    ).toEqual(expect.arrayContaining(['content-type', 'authorization']));
-  });
+      expect(response.headers['access-control-allow-origin']).toBe(
+        'http://127.0.0.1:5173',
+      );
+      expect(
+        response.headers['access-control-allow-methods']
+          .split(',')
+          .map((method: string) => method.trim()),
+      ).toContain(method);
+      expect(
+        response.headers['access-control-allow-headers']
+          .toLowerCase()
+          .split(',')
+          .map((header: string) => header.trim()),
+      ).toEqual(expect.arrayContaining(['content-type', 'authorization']));
+    },
+  );
 
-  it('does not grant registration preflight access to another origin', async () => {
-    const otherOrigin = 'http://127.0.0.1:5175';
-    const response = await request(app.getHttpServer())
-      .options('/api/devices')
-      .set('Origin', otherOrigin)
-      .set('Access-Control-Request-Method', 'POST')
-      .set('Access-Control-Request-Headers', 'content-type,authorization')
-      .expect(204);
+  it.each([
+    { method: 'POST', path: '/api/devices' },
+    {
+      method: 'PATCH',
+      path: '/api/claims/11111111-1111-4111-8111-111111111111/assessor',
+    },
+  ])(
+    'does not grant $method preflight access to another origin',
+    async ({ method, path }) => {
+      const otherOrigin = 'http://127.0.0.1:5175';
+      const response = await request(app.getHttpServer())
+        .options(path)
+        .set('Origin', otherOrigin)
+        .set('Access-Control-Request-Method', method)
+        .set('Access-Control-Request-Headers', 'content-type,authorization')
+        .expect(204);
 
-    // A fixed-origin CORS policy returns the configured origin, not the caller's.
-    // The browser rejects the mismatch; this is not an HTTP authentication error.
-    expect(response.headers['access-control-allow-origin']).toBe(
-      'http://127.0.0.1:5173',
-    );
-    expect(response.headers['access-control-allow-origin']).not.toBe(
-      otherOrigin,
-    );
-  });
+      // A fixed-origin CORS policy returns the configured origin, not the caller's.
+      // The browser rejects the mismatch; this is not an HTTP authentication error.
+      expect(response.headers['access-control-allow-origin']).toBe(
+        'http://127.0.0.1:5173',
+      );
+      expect(response.headers['access-control-allow-origin']).not.toBe(
+        otherOrigin,
+      );
+    },
+  );
 
   it('returns 404 for undefined business routes', async () => {
     await request(app.getHttpServer()).get('/api/claims').expect(404);

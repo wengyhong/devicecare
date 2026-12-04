@@ -1,6 +1,6 @@
 # Permissions
 
-This document defines DeviceCare's first-release permission baseline. Supabase sign-in, backend token verification, active staff-profile resolution, and the protected current-staff endpoint are implemented. The role matrix specifies the business-operation rules to enforce as those operations are built; claim, assessment, decision, and cross-store access checks are not implemented yet.
+This document defines DeviceCare's first-release permission baseline. Authentication, device registration/lookup, claim submission, scoped claim list/detail/history reads, and the admin assessor-directory/assignment APIs and frontend are implemented. Assessment, decision, and status-transition operations remain to be built under the role matrix below.
 
 ## Implemented authentication boundary
 
@@ -14,6 +14,23 @@ This document defines DeviceCare's first-release permission baseline. Supabase s
 
 Backend unit and HTTP tests cover the authentication boundary, error handling, and server-owned authority. Browser tests cover sign-in, session restoration, staff-access responses, sign-out, and failure handling with fictional sessions and mocked dependencies. The walkthrough also verified live sign-in, a missing-profile denial, active profile access, one assigned store, and sign-out followed by sign-in. These checks do not establish business-operation or cross-store enforcement.
 
+## Implemented claim-read boundary
+
+- `GET /api/claims`, `GET /api/claims/:id`, and `GET /api/claims/:id/history` use the existing authentication guard and a shared server-side claim scope. Store/support staff are limited to currently assigned stores through the purchase; warehouse staff are limited to claims assigned to their staff ID; admins can read all claims.
+- Detail/history queries combine the requested UUID and permission scope. Missing and inaccessible claims return the same **404 Claim not found** response. A permitted existing claim without history returns an empty array.
+- History is ordered by `claimVersion` descending so the latest event appears first, including when timestamps are equal. The response includes action, status change, actor ID/display name, UTC timestamp, and recorded JSON changes. Auth identities and unrelated profile fields are not selected. Display names come from the current profile; the stored actor ID remains the historical attribution.
+- The history panel loads within claim details, has independent refresh/error handling, and renders recorded notes as escaped text. Closing details, selecting another claim, or signing out cancels pending history requests and ignores late results.
+- Backend unit/HTTP tests, PostgreSQL integration tests, and mocked browser tests cover these reads. Integration tests include cross-store denial and assessor reassignment. The developer confirmed live warehouse access to an assigned claim, its current assessor and assignment history, and absence of admin assignment controls. Live cross-store denial and the complete multi-role claim journey remain unverified. No history-editing endpoint is provided; general append-only enforcement and audit creation for future workflow operations remain pending.
+
+## Implemented assessor assignment boundary
+
+- Claim details include the current assessor's application ID and display name, or `null` when unassigned. The UI shows the current name or "Not assigned". This field describes the stored assignment even if the assessor later becomes inactive; it does not make that person eligible for a new assignment. It remains protected by the claim's existing read scope, and no Auth identity or other profile fields are returned.
+- `GET /api/claims/assignable-assessors` requires authenticated, active admin access and returns an array containing only active warehouse staff IDs and display names, sorted by name then ID. Admins do not need store assignments. An empty directory returns `[]` with HTTP 200. The directory is currently unpaginated for the portfolio's small staff dataset.
+- `PATCH /api/claims/:id/assessor` requires the same admin access, a UUID claim ID, and a strict body containing `assessorId` and `expectedVersion`. Browser-supplied actor, role, and status fields cannot establish authority and are rejected in the body.
+- The service rechecks target eligibility when assigning; appearing in an earlier directory response does not guarantee that a target is still eligible. Assignment is limited to Submitted claims and does not change their status.
+- A changed assignment increments the claim version and appends an `ASSESSOR_ASSIGNED` event with the admin actor and previous/new assessor IDs in the same transaction. Version conflicts return HTTP 409. Selecting the current eligible assessor with the current claim version returns HTTP 200 without a write or history event.
+- Service and HTTP tests cover permissions, response fields, validation, empty results, and dependency failures. PostgreSQL tests verify directory filtering/ordering, assignment/reassignment, rollback on history failure, and competing assignment requests. Mocked browser tests cover the selector, form, admin/Submitted visibility, details/history refresh, and the updated current-assessor display after reassignment. The developer confirmed the live warehouse assigned-claim access check; live reassignment races and cross-store denial remain unverified.
+
 ## Supabase and database access
 
 The frontend uses hosted Supabase Auth. Application tables currently reside in local Docker PostgreSQL and are accessed through NestJS and Prisma. Application tables have not been migrated to hosted Supabase PostgreSQL.
@@ -22,7 +39,7 @@ The development project's **Enable Data API** setting was confirmed disabled in 
 
 ## Role matrix
 
-Each staff profile has one application role initially. The following matrix is the planned first-release policy. A role permits an operation only within the scope shown below; these business operations and their permission enforcement are not yet implemented.
+Each staff profile has one application role initially. A role permits an operation only within the scope shown below. Device registration/lookup, claim submission, claim/history reads, and assessor directory/assignment APIs enforce these rules; the other operations remain planned first-release policy.
 
 | Operation                                         | Store staff     | Warehouse staff | Support staff   | Admin      |
 | ------------------------------------------------- | --------------- | --------------- | --------------- | ---------- |
@@ -30,6 +47,7 @@ Each staff profile has one application role initially. The following matrix is t
 | Look up devices and purchases by serial           | Assigned stores | No              | No              | All stores |
 | Submit claims                                     | Assigned stores | No              | No              | All stores |
 | View claims and history                           | Assigned stores | Assigned claims | Assigned stores | All claims |
+| List eligible warehouse assessors                 | No              | No              | No              | Yes        |
 | Assign or reassign warehouse assessor             | No              | No              | No              | All claims |
 | Begin and complete assessment                     | No              | Assigned claims | No              | No         |
 | Record repair, replacement, or rejection decision | No              | No              | No              | All claims |
@@ -56,9 +74,9 @@ For store and support staff, assigned stores are the current `StaffStoreAssignme
 
 A claim's owning store is obtained through `Claim.purchaseRecordId` and `PurchaseRecord.storeId`. An arbitrary store ID supplied by the browser must not override that relationship. Registration must authorise the target selling store, and submission must authorise the store of the referenced purchase.
 
-Store-scoped device lookup must follow the linked purchase and its store. A device without a purchase has no derived store scope; it must not become visible to all store staff by default. The registration operation will authorise the selected store and create the device and purchase together in a transaction.
+Store-scoped device lookup follows the linked purchase and its store. A device without a purchase has no derived store scope and is not exposed through this lookup. Registration authorises the selected store and creates the device and purchase together in a transaction.
 
-The device lookup operation for registration and claim submission has the following rules, to enforce when its endpoint is implemented:
+The implemented device lookup operation for registration and claim submission enforces these rules:
 
 - The owning store is derived from `Device.purchase.storeId`, rather than a store ID supplied by the browser.
 - Store staff can find only devices whose purchases belong to their currently assigned stores.
@@ -66,7 +84,7 @@ The device lookup operation for registration and claim submission has the follow
 - Admins can look up any device with a purchase, regardless of store assignment. Devices without a purchase also return **404** for admins.
 - Warehouse and support staff receive **403** for this operation.
 
-These rules apply to this device lookup operation. Warehouse access to device details through an assigned claim will follow the separate assigned-claim rules; it does not grant access to this lookup operation. Lookup permissions are defined here but are not yet implemented or verified.
+These rules apply to the device lookup operation. Warehouse access to device details through an assigned claim follows the separate assigned-claim rules; it does not grant access to this lookup operation. Automated tests cover lookup permissions; a live multi-store walkthrough remains unverified.
 
 ### Assigned claims
 
@@ -103,6 +121,6 @@ Admins can access all claims and stores for the operations explicitly allowed by
 | Admin records a rejection with an empty reason.                      | Rejected by the decision rules despite having role permission.                        |
 | Staff move from Store A to Store B.                                  | Access follows current assignments; historical attribution stays unchanged.           |
 
-These scenarios define future business-operation tests, not claims that claim or cross-store access is already enforced. Authentication tests verify that request-supplied identity and permission values are ignored and that current profile activation, role, and store assignments determine the current-staff response. The business-record scenarios above still require implementation and verification. See [the data model](data-model.md) for the supporting relationships.
+Automated tests now cover the implemented device, claim submission/read, and assessor assignment permission boundaries, including cross-store claim/history denial and current assessor assignment. Authentication tests verify that request-supplied identity and permission values do not establish authority. Assessment, decision, and resolution scenarios still require their application operations and tests. See [the data model](data-model.md) for the supporting relationships.
 
 Initial Admin provisioning and staff-management screens or APIs remain unimplemented. Guarded development commands provision the fictional store-staff profile and its store assignment; they are development tools, not an authorised staff-management feature. Deployment must also verify direct hosted-table access restrictions before application data is made available remotely.

@@ -4,6 +4,7 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Req,
@@ -17,11 +18,27 @@ import type { StaffRequest } from '../auth/staff-request.js';
 import { ClaimsService } from './claims.service.js';
 import { listClaimsSchema } from './list-claims.schema.js';
 import type { ListClaimsInput } from './list-claims.schema.js';
+import {
+  AssignAssessorInput,
+  assignAssessorSchema,
+} from './assign-assessor.schema.js';
 
 @Controller('claims')
 @UseGuards(StaffAuthGuard)
 export class ClaimsController {
   constructor(private readonly claimService: ClaimsService) {}
+
+  @Get('assignable-assessors')
+  async listAssignableAssessors(@Req() request: StaffRequest) {
+    if (!request.staff) throw new UnauthorizedException();
+    const assessors = await this.claimService.listAssignableAssessors(
+      request.staff,
+    );
+    return assessors.map((assessor) => ({
+      id: assessor.id,
+      displayName: assessor.displayName,
+    }));
+  }
 
   @Get()
   async list(
@@ -70,6 +87,25 @@ export class ClaimsController {
     };
   }
 
+  @Get(':id/history')
+  async findHistory(
+    @Param('id', new ParseUUIDPipe()) claimId: string,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+    const history = await this.claimService.findHistory(claimId, request.staff);
+    return history.map((entry) => ({
+      id: entry.id,
+      claimVersion: entry.claimVersion,
+      action: entry.action,
+      fromStatus: entry.fromStatus,
+      toStatus: entry.toStatus,
+      createdAt: entry.createdAt.toISOString(),
+      actor: { id: entry.actor.id, displayName: entry.actor.displayName },
+      changes: entry.changes,
+    }));
+  }
+
   @Get(':id')
   async findDetails(
     @Param('id', new ParseUUIDPipe())
@@ -92,6 +128,13 @@ export class ClaimsController {
       createdAt: response.createdAt.toISOString(),
       updatedAt: response.updatedAt.toISOString(),
       resolvedAt: response.resolvedAt?.toISOString() ?? null,
+      assignedAssessor:
+        response.assignedAssessor === null
+          ? null
+          : {
+              id: response.assignedAssessor.id,
+              displayName: response.assignedAssessor.displayName,
+            },
       purchase: {
         id: response.purchaseRecord.id,
         purchasedOn: response.purchaseRecord.purchasedOn
@@ -101,6 +144,30 @@ export class ClaimsController {
         device: response.purchaseRecord.device,
         store: response.purchaseRecord.store,
       },
+    };
+  }
+
+  @Patch(':id/assessor')
+  async assignAssessor(
+    @Param('id', new ParseUUIDPipe())
+    claimId: string,
+    @Body(new ZodValidationPipe(assignAssessorSchema))
+    input: AssignAssessorInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+
+    const claim = await this.claimService.assignAssessor(
+      claimId,
+      input,
+      request.staff,
+    );
+
+    return {
+      id: claim.id,
+      status: claim.status,
+      version: claim.version,
+      assignedAssessorId: claim.assignedAssessorId,
     };
   }
 }

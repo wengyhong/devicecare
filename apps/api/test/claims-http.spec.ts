@@ -92,6 +92,7 @@ describe('Claims HTTP endpoints', () => {
     createdAt: timestamp,
     updatedAt: timestamp,
     resolvedAt: null as Date | null,
+    assignedAssessor: null as { id: string; displayName: string } | null,
     purchaseRecord: {
       id: purchaseId,
       purchasedOn: new Date('2024-02-29T00:00:00Z'),
@@ -194,6 +195,7 @@ describe('Claims HTTP endpoints', () => {
         createdAt: '2026-12-03T04:00:00.000Z',
         updatedAt: '2026-12-03T04:00:00.000Z',
         resolvedAt: null,
+        assignedAssessor: null,
         purchase: {
           id: purchaseId,
           purchasedOn: '2024-02-29',
@@ -223,6 +225,23 @@ describe('Claims HTTP endpoints', () => {
       expect(create).not.toHaveBeenCalled();
       expect(findMany).not.toHaveBeenCalled();
       expect(findPurchase).not.toHaveBeenCalled();
+    });
+
+    it('returns the current assessor without leaking unrelated profile fields', async () => {
+      const assessor = {
+        id: staffId,
+        displayName: 'Fictional Warehouse Staff',
+        authUserId: 'fictional-private-auth-id',
+        role: StaffRole.WAREHOUSE_STAFF,
+      };
+      findDetail.mockResolvedValue({ ...details, assignedAssessor: assessor });
+      const response = await get()
+        .set('Authorization', 'Bearer fictional-token')
+        .expect(200);
+      expect(response.body.assignedAssessor).toEqual({
+        id: staffId,
+        displayName: 'Fictional Warehouse Staff',
+      });
     });
 
     it('formats a resolved claim without dropping its version or resolution timestamp', async () => {

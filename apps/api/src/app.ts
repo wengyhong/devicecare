@@ -26,7 +26,7 @@ export async function createApp(environment: Environment) {
   app.setGlobalPrefix('api');
   app.enableCors({
     origin: environment.WEB_ORIGIN,
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'PATCH'],
     allowedHeaders: ['Content-Type', 'Authorization'],
   });
   app.enableShutdownHooks();

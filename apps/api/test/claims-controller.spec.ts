@@ -61,6 +61,7 @@ describe('ClaimsController', () => {
     createdAt: claim.createdAt,
     updatedAt: claim.updatedAt,
     resolvedAt: null,
+    assignedAssessor: null,
     purchaseRecord: {
       id: input.purchaseRecordId,
       purchasedOn: new Date('2024-02-29T00:00:00Z'),
@@ -122,6 +123,7 @@ describe('ClaimsController', () => {
         createdAt: '2026-12-03T04:00:00.000Z',
         updatedAt: '2026-12-03T04:00:00.000Z',
         resolvedAt: null,
+        assignedAssessor: null,
         purchase: {
           id: input.purchaseRecordId,
           purchasedOn: '2024-02-29',
@@ -136,6 +138,23 @@ describe('ClaimsController', () => {
       });
       expect(findDetails).toHaveBeenCalledTimes(1);
       expect(findDetails).toHaveBeenCalledWith(claim.id, staff);
+    });
+
+    it('returns only the current assessor ID and display name', async () => {
+      const assessor = {
+        id: staff.staffId,
+        displayName: 'Fictional Assessor',
+        authUserId: 'private-auth-identity',
+        isActive: true,
+      };
+      findDetails.mockResolvedValue({ ...details, assignedAssessor: assessor });
+      const result = await controller.findDetails(claim.id, {
+        staff,
+      } as StaffRequest);
+      expect(result.assignedAssessor).toEqual({
+        id: staff.staffId,
+        displayName: 'Fictional Assessor',
+      });
     });
 
     it('formats a non-null resolution instant as UTC', async () => {
