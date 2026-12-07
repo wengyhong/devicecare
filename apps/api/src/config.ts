@@ -36,6 +36,8 @@ export const environmentSchema = z.object({
   DEMO_STAFF_AUTH_USER_ID: z.uuid().optional(),
 
   DEMO_STAFF_STORE_CODE: z.string().trim().min(1).max(20).optional(),
+
+  RETURN_WINDOW_DAYS: z.coerce.number().int().positive().default(14),
 });
 
 export type Environment = z.infer<typeof environmentSchema>;

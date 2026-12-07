@@ -57,6 +57,7 @@ describe('Authentication HTTP endpoint', () => {
         AppModule.register(
           'postgresql://127.0.0.1:55433/devicecare_test',
           'https://exampleproject.supabase.co',
+          14,
         ),
       ],
     })
