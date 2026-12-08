@@ -18,6 +18,8 @@ export async function createApp(environment: Environment) {
           environment.DATABASE_URL,
           environment.SUPABASE_URL,
           environment.RETURN_WINDOW_DAYS,
+          environment.SUPABASE_STORAGE_SECRET_KEY,
+          environment.SUPABASE_STORAGE_BUCKET,
         )
       : AppModule;
   const app = await NestFactory.create(rootModule, {
