@@ -12,8 +12,12 @@ import { ClaimDecisionForm } from './claim-decision-form';
 import { ClaimDecisionView } from './claim-decision-view';
 import { ActionCompletionForm } from './action-completion-form';
 import { ClaimCompletionView } from './claim-completion-view';
+import { ClaimAttachmentsPanel } from './claim-attachments-panel';
+import type { StaffAccess } from '@/auth/staff-access';
+import { ClaimPhotoUploadForm } from './claim-photo-upload-form';
 
 type Props = {
+  staffRole: StaffAccess['role'];
   accessToken: string;
   claimId: string | null;
   onClose: () => void;
@@ -23,6 +27,7 @@ type Props = {
 };
 
 export function ClaimDetailsPanel({
+  staffRole,
   accessToken,
   claimId,
   onClose,
@@ -31,6 +36,7 @@ export function ClaimDetailsPanel({
   onClaimChanged,
 }: Props) {
   const [refreshKey, setRefreshKey] = useState(0);
+  const [photosRefreshVersion, setPhotosRefreshVersion] = useState(0);
   const result = useClaimDetails(accessToken, claimId, refreshKey);
   let content: ReactNode;
 
@@ -135,6 +141,27 @@ export function ClaimDetailsPanel({
                 }}
               />
             )}
+          {result.data.status !== 'RESOLVED' &&
+            (staffRole === 'ADMIN' ||
+              staffRole === 'STORE_STAFF' ||
+              (staffRole === 'WAREHOUSE_STAFF' &&
+                warehouseStaffId !== null &&
+                result.data.assignedAssessor?.id === warehouseStaffId)) && (
+              <ClaimPhotoUploadForm
+                key={`upload:${result.data.id}:${accessToken}`}
+                claimId={result.data.id}
+                accessToken={accessToken}
+                onUploaded={() =>
+                  setPhotosRefreshVersion((current) => current + 1)
+                }
+              />
+            )}
+          <ClaimAttachmentsPanel
+            key={`photos:${result.data.id}`}
+            accessToken={accessToken}
+            claimId={result.data.id}
+            refreshVersion={photosRefreshVersion}
+          />
           <ClaimHistoryPanel
             key={result.data.id}
             accessToken={accessToken}

@@ -6,8 +6,10 @@ import { useClaims } from '@/hooks/use-claims';
 import { ClaimListTable } from './claim-list-table';
 import { Button } from '@/components/ui/button';
 import { ClaimDetailsPanel } from './claim-details-panel';
+import type { StaffAccess } from '@/auth/staff-access';
 
 type Props = {
+  staffRole: StaffAccess['role'];
   accessToken: string;
   refreshVersion?: number;
   canAssignAssessor: boolean;
@@ -15,6 +17,7 @@ type Props = {
 };
 
 export function ClaimListPanel({
+  staffRole,
   accessToken,
   refreshVersion = 0,
   canAssignAssessor,
@@ -142,6 +145,7 @@ export function ClaimListPanel({
         </nav>
       </section>
       <ClaimDetailsPanel
+        staffRole={staffRole}
         accessToken={accessToken}
         canAssignAssessor={canAssignAssessor}
         warehouseStaffId={warehouseStaffId}
