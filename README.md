@@ -407,11 +407,17 @@ Claim details support one-file photo uploads, a list of available attachments, a
 
 The developer reported live uploads/viewing and expiry checks, public/direct Storage access denial, anonymous API denial, and cross-store photo viewing/upload denial. See [the attachment policy and evidence](docs/private-attachments.md) and [the Milestone 5 checkpoint](docs/milestone-5.md) for exact verification results and limits. Internal abandoned-upload cleanup has PostgreSQL and mocked-provider coverage; live cleanup recovery remains unverified. User-facing deletion is outside this slice.
 
+## Milestone 6: operational dashboard
+
+The authenticated dashboard displays scoped open claims, counts by status and store, overdue assessments against a configurable fictional SLA, average resolution hours, and a role-specific work queue. One `RepeatableRead` transaction keeps each response's queries consistent. Queue entries open the existing claim-details workflow; successful local claim changes refresh both the dashboard and claim list.
+
+The full **1,017 mocked-service browser tests** and **1,940 backend Jest tests across 103 suites** passed, along with the frontend production build, type checking, targeted lint, and formatting checks. Dashboard development also passed **84 isolated PostgreSQL integration tests**; the full database suite was not rerun at this checkpoint. The developer reported live store, warehouse, admin, and assignment-refresh checks matching expectations. A separate live support-account check remains unverified. See [dashboard definitions, evidence, and limitations](docs/dashboard.md), including in-memory aggregation costs and the absence of background polling. Deployment remains unverified.
+
 ## Planned work and limitations
 
 The 8 December Milestone 5 checkpoint passed **1,833 backend tests**, **365 PostgreSQL tests**, and **950 mocked-service browser tests**, plus type checks, builds, and ESLint on rerun. On 9 December, review confirmed that the 200 files reported after running Prettier were identical to committed content: Git's CRLF checkout behaviour conflicted with Prettier's LF output. The root `.gitattributes` now specifies `* text=auto eol=lf`. Formatting, lint, and both workspace type checks passed; the full test suites were not rerun for this line-ending-only follow-up. See the checkpoint for the live-cleanup verification gap and other limits.
 
-The next feature milestone is Milestone 6: the operational dashboard. Reliable n8n automation, staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later. The Milestone 5 checkpoint records the line-ending correction and remaining verification limits.
+The next feature milestone is Milestone 7: reliable n8n automation. Staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later. The Milestone 5 checkpoint records the line-ending correction and attachment verification limits; the dashboard document records the Milestone 6 evidence and remaining limits.
 
 History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store photo denial walkthrough is recorded; a complete real-service Playwright journey is unverified. Automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
 

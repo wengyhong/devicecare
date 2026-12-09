@@ -1,6 +1,47 @@
 import { describe, expect, it } from '@jest/globals';
 import { readEnvironment } from '../src/config.js';
 
+describe('Assessment SLA environment configuration', () => {
+  it('defaults to 48 elapsed hours when the setting is absent', () => {
+    expect(readEnvironment({}).ASSESSMENT_SLA_HOURS).toBe(48);
+  });
+
+  it.each(['1', '48', '8760', ' 72 '])(
+    'accepts and converts a valid SLA value: %s',
+    (value) => {
+      expect(
+        readEnvironment({ ASSESSMENT_SLA_HOURS: value }).ASSESSMENT_SLA_HOURS,
+      ).toBe(Number(value));
+    },
+  );
+
+  it.each([
+    { name: 'empty', value: '' },
+    { name: 'whitespace', value: '   ' },
+    { name: 'zero', value: '0' },
+    { name: 'negative', value: '-1' },
+    { name: 'fractional', value: '1.5' },
+    { name: 'above the upper limit', value: '8761' },
+    { name: 'nonnumeric', value: 'FictionalInvalidSetting' },
+    { name: 'infinite', value: 'Infinity' },
+    { name: 'NaN', value: 'NaN' },
+    { name: 'excessively large', value: '1e308' },
+  ])('rejects $name SLA values without exposing them', ({ value }) => {
+    expect(() => readEnvironment({ ASSESSMENT_SLA_HOURS: value })).toThrow(
+      /^Invalid environment configuration: ASSESSMENT_SLA_HOURS(, ASSESSMENT_SLA_HOURS)*$/,
+    );
+  });
+
+  it('keeps the assessment target and return-policy window independent', () => {
+    const environment = readEnvironment({
+      ASSESSMENT_SLA_HOURS: '72',
+      RETURN_WINDOW_DAYS: '7',
+    });
+    expect(environment.ASSESSMENT_SLA_HOURS).toBe(72);
+    expect(environment.RETURN_WINDOW_DAYS).toBe(7);
+  });
+});
+
 describe('Storage environment configuration', () => {
   it('allows Storage to remain unconfigured with the default bucket', () => {
     const environment = readEnvironment({});

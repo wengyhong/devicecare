@@ -21,9 +21,7 @@ import { useAuthSession } from './hooks/use-auth-session';
 import SignInForm from './components/sign-in-form';
 import { useStaffAccess } from './hooks/use-staff-access';
 import SignOutButton from './components/sign-out-button';
-import { DeviceRegistrationPanel } from './components/device-registration-panel';
-import { DeviceLookupForm } from './components/device-lookup-form';
-import { ClaimListPanel } from './components/claim-list-panel';
+import { StaffWorkspace } from './components/staff-workspace';
 const healthSchema = z.object({
   status: z.literal('ok'),
   service: z.literal('devicecare-api'),
@@ -44,7 +42,6 @@ const journey = [
 ];
 
 export function App() {
-  const [claimsRefreshVersion, setClaimsRefreshVersion] = useState(0);
   const [connection, setConnection] = useState<Connection>(() =>
     apiConfiguration.valid
       ? { state: 'checking' }
@@ -205,39 +202,11 @@ export function App() {
             {authenticationContent}
             {!auth.loading && auth.session && <SignOutButton />}
           </section>
-          {!auth.loading &&
-            auth.session &&
-            staffAccess.status === 'ready' &&
-            (staffAccess.staff.role === 'STORE_STAFF' ||
-              staffAccess.staff.role === 'ADMIN') && (
-              <>
-                <DeviceRegistrationPanel
-                  key={staffAccess.staff.staffId}
-                  accessToken={auth.session.access_token}
-                />
-                <section className="system-card" aria-label="Device lookup">
-                  <DeviceLookupForm
-                    key={staffAccess.staff.staffId}
-                    accessToken={auth.session.access_token}
-                    onClaimCreated={() => {
-                      setClaimsRefreshVersion((current) => current + 1);
-                    }}
-                  />
-                </section>
-              </>
-            )}
           {!auth.loading && auth.session && staffAccess.status === 'ready' && (
-            <ClaimListPanel
-              key={staffAccess.staff.staffId}
-              staffRole={staffAccess.staff.role}
+            <StaffWorkspace
+              key={`${staffAccess.staff.staffId}:${auth.session.access_token}`}
+              staff={staffAccess.staff}
               accessToken={auth.session.access_token}
-              refreshVersion={claimsRefreshVersion}
-              canAssignAssessor={staffAccess.staff.role === 'ADMIN'}
-              warehouseStaffId={
-                staffAccess.staff.role === 'WAREHOUSE_STAFF'
-                  ? staffAccess.staff.staffId
-                  : null
-              }
             />
           )}
           <section className="hero" aria-labelledby="hero-title">
