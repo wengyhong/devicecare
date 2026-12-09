@@ -106,19 +106,21 @@ The examples contain empty password settings or placeholders, not usable credent
 
 Percent-encode only the password component when embedding it in a URL. Keep the original password in the root `.env`. A long randomly generated hexadecimal password avoids URL-special characters. The root file configures Compose; backend commands load `apps/api/.env`, while the database test helper explicitly reads `apps/api/.env.test` without falling back to development settings.
 
-| Application | Variable                        | Default or requirement                                           |
-| ----------- | ------------------------------- | ---------------------------------------------------------------- |
-| Backend     | `NODE_ENV`                      | `development`                                                    |
-| Backend     | `HOST`                          | `127.0.0.1`                                                      |
-| Backend     | `PORT`                          | `3001`                                                           |
-| Backend     | `WEB_ORIGIN`                    | `http://127.0.0.1:5173`                                          |
-| Backend     | `DATABASE_URL`                  | Required outside test mode; no default                           |
-| Backend     | `SUPABASE_URL`                  | Hosted project HTTPS URL; required when starting with a database |
-| Backend     | `DEMO_STAFF_AUTH_USER_ID`       | Optional UUID; required by demo provisioning/assignment commands |
-| Backend     | `DEMO_STAFF_STORE_CODE`         | Optional existing store code; required by demo assignment        |
-| Frontend    | `VITE_API_URL`                  | `http://127.0.0.1:3001`                                          |
-| Frontend    | `VITE_SUPABASE_URL`             | Same hosted project URL as the backend                           |
-| Frontend    | `VITE_SUPABASE_PUBLISHABLE_KEY` | Project publishable key beginning `sb_publishable_`              |
+| Application | Variable                        | Default or requirement                                                  |
+| ----------- | ------------------------------- | ----------------------------------------------------------------------- |
+| Backend     | `NODE_ENV`                      | `development`                                                           |
+| Backend     | `HOST`                          | `127.0.0.1`                                                             |
+| Backend     | `PORT`                          | `3001`                                                                  |
+| Backend     | `WEB_ORIGIN`                    | `http://127.0.0.1:5173`                                                 |
+| Backend     | `DATABASE_URL`                  | Required outside test mode; no default                                  |
+| Backend     | `SUPABASE_URL`                  | Hosted project HTTPS URL; required when starting with a database        |
+| Backend     | `SUPABASE_STORAGE_SECRET_KEY`   | Optional server-only `sb_secret_` key; enables photo Storage operations |
+| Backend     | `SUPABASE_STORAGE_BUCKET`       | `devicecare-claim-photos`; bucket creation is separate                  |
+| Backend     | `DEMO_STAFF_AUTH_USER_ID`       | Optional UUID; required by demo provisioning/assignment commands        |
+| Backend     | `DEMO_STAFF_STORE_CODE`         | Optional existing store code; required by demo assignment               |
+| Frontend    | `VITE_API_URL`                  | `http://127.0.0.1:3001`                                                 |
+| Frontend    | `VITE_SUPABASE_URL`             | Same hosted project URL as the backend                                  |
+| Frontend    | `VITE_SUPABASE_PUBLISHABLE_KEY` | Project publishable key beginning `sb_publishable_`                     |
 
 Backend settings are validated at startup. API and Auth settings are validated in the frontend. Invalid Auth configuration leaves the shared client unavailable and produces a configuration message when the sign-in form renders. Variables prefixed with `VITE_` are exposed to browser code; never put database credentials, secret API keys, or legacy `service_role` keys there. Normal application startup does not require a Supabase secret key. Local `.env` files are ignored by Git; examples contain public settings and placeholders only.
 
@@ -190,7 +192,7 @@ Development data persists in the `devicecare-dev-data` named volume. Test data i
 
 Prisma connectivity, migration application, Store seeding, and database integration tests have been checked as described in [verification status](#verification-status). Successful startup does not establish ongoing database readiness: `/api/health` deliberately reports `database: "not_checked"`.
 
-These containers provide local PostgreSQL only, without Supabase Auth or Storage. Authentication uses the separately configured hosted development Supabase project. Application tables remain local; hosted application PostgreSQL and private Storage have not been configured for DeviceCare. Prisma migrations are the source of truth for application-owned tables, including custom SQL check constraints that cannot be represented directly in the Prisma 7 schema. Auth and Storage configuration are managed separately.
+These containers provide local PostgreSQL only, without Supabase Auth or Storage. Authentication and private photo Storage use the separately configured hosted development Supabase project. Application tables remain local; hosted application PostgreSQL has not been configured for DeviceCare. Prisma migrations are the source of truth for application-owned tables, including custom SQL check constraints that cannot be represented directly in the Prisma 7 schema. Auth and Storage configuration are managed separately.
 
 ### Migrations and seed data
 
@@ -399,13 +401,21 @@ The closing review on **4 December 2026** passed **1,506 backend tests (58 suite
 
 See [the closing review](docs/milestone-4.md) for the operation catalogue, transaction and permission boundaries, final automated verification, and explicit limitations. Earlier checkpoint sections above are historical snapshots; their pending-work statements describe the project at those checkpoints.
 
+## Milestone 5: private claim photos
+
+Claim details support one-file photo uploads, a list of available attachments, and viewing one selected photo through a 60-second signed URL. Supported types are JPEG, PNG, and WebP, with an inclusive 5 MiB limit. Admin/store staff and the assigned warehouse staff can upload before resolution; permitted support staff can view photos. NestJS enforces claim scope on every operation. Confirmed uploads refresh the photo list, and an explicit **Upload another photo** action permits a further file. Uncertain uploads are not automatically retried.
+
+The developer reported live uploads/viewing and expiry checks, public/direct Storage access denial, anonymous API denial, and cross-store photo viewing/upload denial. See [the attachment policy and evidence](docs/private-attachments.md) and [the Milestone 5 checkpoint](docs/milestone-5.md) for exact verification results and limits. Internal abandoned-upload cleanup has PostgreSQL and mocked-provider coverage; live cleanup recovery remains unverified. User-facing deletion is outside this slice.
+
 ## Planned work and limitations
 
-Next is Milestone 5: private Supabase Storage photos with claim-based authorisation. Dashboards, reliable n8n automation, staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later.
+The 8 December Milestone 5 checkpoint passed **1,833 backend tests**, **365 PostgreSQL tests**, and **950 mocked-service browser tests**, plus type checks, builds, and ESLint on rerun. On 9 December, review confirmed that the 200 files reported after running Prettier were identical to committed content: Git's CRLF checkout behaviour conflicted with Prettier's LF output. The root `.gitattributes` now specifies `* text=auto eol=lf`. Formatting, lint, and both workspace type checks passed; the full test suites were not rerun for this line-ending-only follow-up. See the checkpoint for the live-cleanup verification gap and other limits.
 
-History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store denial walkthrough and a real-service Playwright journey are unverified; automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
+The next feature milestone is Milestone 6: the operational dashboard. Reliable n8n automation, staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later. The Milestone 5 checkpoint records the line-ending correction and remaining verification limits.
 
-Application data is still in local Docker PostgreSQL. Hosted application PostgreSQL, private Storage, n8n, an LLM provider, application deployment, and production operational behaviour are unconfigured or unverified. Supabase Auth is live. No real refunds, payments, or customer messages are implemented.
+History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store photo denial walkthrough is recorded; a complete real-service Playwright journey is unverified. Automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
+
+Application data is still in local Docker PostgreSQL. Supabase Auth and private Storage are live in the development project. Hosted application PostgreSQL, n8n, an LLM provider, application deployment, and production operational behaviour are unconfigured or unverified. No real refunds, payments, or customer messages are implemented.
 
 ## AI assistance
 

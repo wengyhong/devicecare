@@ -36,7 +36,7 @@ model StaffProfile{
   assessments Assessment[]
   decisions Decision[]
   claimHistory ClaimHistory[]
-
+attachments Attachment[]
 }
 
 model StaffStoreAssignment{
@@ -113,7 +113,7 @@ model Claim{
   assessment Assessment?
   decision Decision?
   history ClaimHistory[]
-
+attachments Attachment[]
   @@index([purchaseRecordId])
   @@index([submittedById])
   @@index([assignedAssessorId])
@@ -185,4 +185,34 @@ enum StaffRole{
   WAREHOUSE_STAFF
   SUPPORT_STAFF
   ADMIN
+}
+
+enum AttachmentStatus{
+  PENDING
+  AVAILABLE
+  CLEANUP_PENDING
+}
+
+
+model Attachment{
+
+  id           String           @id @default(uuid()) @db.Uuid
+  claimId      String           @db.Uuid
+  uploadedById String           @db.Uuid
+  bucket       String           @db.VarChar(100)
+  objectPath   String           @db.VarChar(500)
+  mimeType     String           @db.VarChar(100)
+  sizeBytes    Int
+  status       AttachmentStatus @default(PENDING)
+  availableAt  DateTime?        @db.Timestamptz(3)
+  createdAt    DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime         @default(now()) @updatedAt @db.Timestamptz(3)
+
+  claim      Claim        @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  uploadedBy StaffProfile @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@unique([bucket, objectPath])
+  @@index([claimId, createdAt])
+  @@index([uploadedById])
+  @@index([status, updatedAt])
 }

@@ -15,6 +15,7 @@ This describes DeviceCare's implemented application-owned core model and its ori
 | Assessment           | Records a claim's warehouse findings and the assessor.                                                       |
 | Decision             | Records a claim's repair, replacement, or rejection outcome, including who decided and any rejection reason. |
 | ClaimHistory         | Append-only record of claim changes, actor, and time.                                                        |
+| Attachment           | Claim photo metadata, uploader, private object reference, and upload lifecycle state.                        |
 
 ## Initial relationships and rules
 
@@ -51,10 +52,12 @@ Return eligibility and warranty eligibility remain separate. [DeviceCare Sample 
 
 ## Implemented integrity and later extensions
 
-Ten Prisma migrations define the core models, role/activation fields, foreign keys, uniqueness, indexes, timestamps, and additional SQL checks. Migration SQL remains the source of truth for constraints Prisma cannot express. Claim version checks and conditional transaction updates prevent conflicting application transitions.
+Eleven Prisma migrations define the core models, role/activation fields, attachment metadata, foreign keys, uniqueness, indexes, timestamps, and additional SQL checks. Migration SQL remains the source of truth for constraints Prisma cannot express. Claim version checks and conditional transaction updates prevent conflicting application transitions.
 
 History is append-only through application operations. Completion details are stored in the action-completed history event and projected into claim details; they are not duplicated in a separate table. Direct database modifications remain possible and are a deployment-hardening concern.
 
 Assessment and final decision records have unique claim relationships. Resolution is terminal in application rules; repair/replacement require completion notes while rejection requires a reason. See [the workflow](claim-workflow.md) and [Milestone 4 review](milestone-4.md).
 
-Attachments, automation events, and AI drafts will receive tables when their features are introduced. Supabase Auth and Storage configuration is managed separately from Prisma application-table migrations.
+Attachments reference their claim and uploader with restrictive foreign keys. Bucket/object-path pairs are unique. SQL checks enforce supported MIME types, sizes from 1 through 5,242,880 bytes, nonblank object references, and an availability timestamp exactly when status is `AVAILABLE`. `PENDING` and `CLEANUP_PENDING` describe incomplete/recoverable uploads. Claim/date, uploader, and lifecycle/update-time indexes support listing and cleanup. Photo objects live in private Supabase Storage; application metadata remains local. See [the attachment workflow](private-attachments.md).
+
+Automation events and AI drafts will receive tables when their features are introduced. Supabase Auth and Storage configuration is managed separately from Prisma application-table migrations.

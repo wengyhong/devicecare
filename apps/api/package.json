@@ -13,7 +13,8 @@
     "seed": "npm run build && node dist/src/database/seed.js",
     "test:database": "npm run build && node dist/test/prepare-database.js && node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.database.config.js --runInBand",
     "provision:demo-staff": "npm run build && node dist/src/database/provision-demo-staff.js",
-    "assign:demo-staff-store": "npm run build && node dist/src/database/assign-demo-staff-store.js"
+    "assign:demo-staff-store": "npm run build && node dist/src/database/assign-demo-staff-store.js",
+    "cleanup:attachments": "npm run build && node dist/src/attachments/cleanup.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.2",
@@ -21,7 +22,9 @@
     "@nestjs/platform-express": "^12.6.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@supabase/supabase-js": "2.119.2",
     "dotenv": "^17.2.3",
+    "file-type": "22.3.0",
     "jose": "6.2.18",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
@@ -31,6 +34,7 @@
     "@nestjs/testing": "^12.6.2",
     "@types/express": "^5.0.5",
     "@types/jest": "^30.0.0",
+    "@types/multer": "2.3.0",
     "@types/node": "^24.10.1",
     "@types/supertest": "^6.0.3",
     "jest": "^30.5.2",

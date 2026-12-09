@@ -5,6 +5,9 @@ import { DatabaseModule } from './database/database.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DeviceModule } from './devices/device.module.js';
 import { ClaimsModule } from './claims/claims.module.js';
+import { AttachmentModule } from './attachments/attachment.module.js';
+
+import { DEFAULT_ATTACHMENT_BUCKET } from './attachments/attachment-policy.js';
 
 @Module({ controllers: [HealthController] })
 export class AppModule {
@@ -12,6 +15,8 @@ export class AppModule {
     databaseUrl: string,
     supabaseUrl: string,
     returnWindowDays: number,
+    storageSecretKey?: string,
+    storageBucket: string = DEFAULT_ATTACHMENT_BUCKET,
   ): DynamicModule {
     return {
       module: AppModule,
@@ -20,6 +25,7 @@ export class AppModule {
         AuthModule.register(supabaseUrl),
         DeviceModule,
         ClaimsModule.register(returnWindowDays),
+        AttachmentModule.register(supabaseUrl, storageSecretKey, storageBucket),
       ],
     };
   }

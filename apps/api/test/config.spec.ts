@@ -1,6 +1,112 @@
 import { describe, expect, it } from '@jest/globals';
 import { readEnvironment } from '../src/config.js';
 
+describe('Storage environment configuration', () => {
+  it('allows Storage to remain unconfigured with the default bucket', () => {
+    const environment = readEnvironment({});
+    expect(environment.SUPABASE_STORAGE_SECRET_KEY).toBeUndefined();
+    expect(environment.SUPABASE_STORAGE_BUCKET).toBe('devicecare-claim-photos');
+  });
+
+  it('trims a configured key without exposing it through errors', () => {
+    const key = ['sb', 'secret', 'fictional-test-only'].join('_');
+    expect(
+      readEnvironment({
+        SUPABASE_URL: 'https://exampleproject.supabase.co',
+        SUPABASE_STORAGE_SECRET_KEY: `  ${key}\n`,
+      }).SUPABASE_STORAGE_SECRET_KEY,
+    ).toBe(key);
+  });
+
+  it.each([
+    { name: 'empty', value: '' },
+    { name: 'whitespace', value: '  ' },
+    { name: 'prefix without a value', value: 'sb_secret_' },
+    { name: 'publishable key', value: 'sb_publishable_fictional' },
+    { name: 'legacy JWT', value: 'eyJfictional.not-a-real.token' },
+    { name: 'arbitrary string', value: 'DO_NOT_EXPOSE' },
+  ])('rejects $name key with field-only error messages', ({ value }) => {
+    expect(() =>
+      readEnvironment({
+        SUPABASE_URL: 'https://exampleproject.supabase.co',
+        SUPABASE_STORAGE_SECRET_KEY: value,
+      }),
+    ).toThrow(
+      /^Invalid environment configuration: (SUPABASE_STORAGE_SECRET_KEY)(, SUPABASE_STORAGE_SECRET_KEY)*$/,
+    );
+  });
+
+  it('requires a project URL when a Storage secret is supplied without exposing the key', () => {
+    const key = ['sb', 'secret', 'fictional-test-only'].join('_');
+    expect(() => readEnvironment({ SUPABASE_STORAGE_SECRET_KEY: key })).toThrow(
+      new Error('Invalid environment configuration: SUPABASE_URL'),
+    );
+  });
+
+  it('accepts a Storage key and normalises the matching project URL', () => {
+    const key = ['sb', 'secret', 'fictional-test-only'].join('_');
+    const environment = readEnvironment({
+      SUPABASE_URL: 'https://exampleproject.supabase.co/',
+      SUPABASE_STORAGE_SECRET_KEY: key,
+    });
+    expect(environment.SUPABASE_URL).toBe('https://exampleproject.supabase.co');
+    expect(environment.SUPABASE_STORAGE_SECRET_KEY).toBe(key);
+  });
+
+  it('allows Auth project configuration without enabling Storage', () => {
+    const environment = readEnvironment({
+      SUPABASE_URL: 'https://exampleproject.supabase.co',
+    });
+    expect(environment.SUPABASE_STORAGE_SECRET_KEY).toBeUndefined();
+  });
+
+  it('rejects an invalid Storage project URL without exposing its value or the key', () => {
+    expect(() =>
+      readEnvironment({
+        SUPABASE_URL: 'https://private-example.invalid',
+        SUPABASE_STORAGE_SECRET_KEY: [
+          'sb',
+          'secret',
+          'fictional-test-only',
+        ].join('_'),
+      }),
+    ).toThrow(new Error('Invalid environment configuration: SUPABASE_URL'));
+  });
+
+  it.each(['photos', 'photos-2', '1', 'a'.repeat(100)])(
+    'accepts valid bucket %s',
+    (bucket) => {
+      expect(
+        readEnvironment({ SUPABASE_STORAGE_BUCKET: bucket })
+          .SUPABASE_STORAGE_BUCKET,
+      ).toBe(bucket);
+    },
+  );
+
+  it('trims a configured bucket name', () => {
+    expect(
+      readEnvironment({ SUPABASE_STORAGE_BUCKET: '  fictional-photos \n' })
+        .SUPABASE_STORAGE_BUCKET,
+    ).toBe('fictional-photos');
+  });
+
+  it.each([
+    { name: 'empty', value: '' },
+    { name: 'whitespace', value: '   ' },
+    { name: 'too long', value: 'a'.repeat(101) },
+    { name: 'uppercase', value: 'Photos' },
+    { name: 'leading hyphen', value: '-photos' },
+    { name: 'slash', value: 'photos/private' },
+    { name: 'space', value: 'private photos' },
+    { name: 'underscore', value: 'private_photos' },
+    { name: 'dot', value: 'private.photos' },
+  ])('rejects $name bucket with field-only error messages', ({ value }) => {
+    expect(() => readEnvironment({ SUPABASE_STORAGE_BUCKET: value })).toThrow(
+      /^Invalid environment configuration: (SUPABASE_STORAGE_BUCKET)(, SUPABASE_STORAGE_BUCKET)*$/,
+    );
+  });
+});
+
 describe('Fictional return-window configuration', () => {
   it('defaults to 14 days when the setting is omitted', () => {
     expect(readEnvironment({}).RETURN_WINDOW_DAYS).toBe(14);

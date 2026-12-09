@@ -229,6 +229,7 @@ export function App() {
           {!auth.loading && auth.session && staffAccess.status === 'ready' && (
             <ClaimListPanel
               key={staffAccess.staff.staffId}
+              staffRole={staffAccess.staff.role}
               accessToken={auth.session.access_token}
               refreshVersion={claimsRefreshVersion}
               canAssignAssessor={staffAccess.staff.role === 'ADMIN'}

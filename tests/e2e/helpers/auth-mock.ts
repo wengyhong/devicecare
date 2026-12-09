@@ -181,6 +181,25 @@ export type MockServices = {
   getClaims: Handler;
   getClaimDetails: Handler;
   getClaimHistory: Handler;
+  getClaimAttachments: Handler;
+  uploadClaimPhoto: Handler;
+  photoUploadCalls: {
+    url: string;
+    method: string;
+    authorization: string | undefined;
+    contentType: string | undefined;
+  }[];
+  getPhotoAccessUrl: Handler;
+  attachmentListCalls: {
+    url: string;
+    authorization: string | undefined;
+    method: string;
+  }[];
+  photoAccessCalls: {
+    url: string;
+    authorization: string | undefined;
+    method: string;
+  }[];
   claimHistoryCalls: {
     url: string;
     authorization: string | undefined;
@@ -322,6 +341,12 @@ export const test = base.extend<{ services: MockServices }>({
         getClaimHistory: (route) =>
           route.fulfill({ json: fictionalClaimHistory }),
         claimHistoryCalls: [],
+        getClaimAttachments: (route) => route.fulfill({ json: [] }),
+        uploadClaimPhoto: (route) => route.fulfill({ status: 503 }),
+        photoUploadCalls: [],
+        getPhotoAccessUrl: (route) => route.fulfill({ status: 404 }),
+        attachmentListCalls: [],
+        photoAccessCalls: [],
         signInCalls: [],
         staffTokens: [],
         signOutScopes: [],
@@ -502,6 +527,50 @@ export const test = base.extend<{ services: MockServices }>({
             method: request.method(),
           });
           await services.getClaims(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          url.pathname.startsWith('/api/claims/') &&
+          url.pathname.endsWith('/attachments') &&
+          url.pathname.split('/').length === 5 &&
+          request.method() === 'GET'
+        ) {
+          services.attachmentListCalls.push({
+            url: request.url(),
+            authorization: request.headers().authorization,
+            method: request.method(),
+          });
+          await services.getClaimAttachments(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          /^\/api\/claims\/[^/]+\/attachments$/.test(url.pathname) &&
+          request.method() === 'POST'
+        ) {
+          services.photoUploadCalls.push({
+            url: request.url(),
+            method: request.method(),
+            authorization: request.headers().authorization,
+            contentType: request.headers()['content-type'],
+          });
+          await services.uploadClaimPhoto(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          /^\/api\/claims\/[^/]+\/attachments\/[^/]+\/access-url$/.test(
+            url.pathname,
+          ) &&
+          request.method() === 'GET'
+        ) {
+          services.photoAccessCalls.push({
+            url: request.url(),
+            authorization: request.headers().authorization,
+            method: request.method(),
+          });
+          await services.getPhotoAccessUrl(route);
           return;
         }
         if (
