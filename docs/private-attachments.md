@@ -1,6 +1,6 @@
 # Private claim photos
 
-Milestone 5 first-release policy, agreed on **7 December 2026**. Implementation and evidence updated on **8 December 2026**. Backend upload, listing, signed access URLs, internal cleanup, and the frontend photo workflow are implemented. The developer has manually verified live uploads, viewing, expiry, and the access-denial cases recorded below. The [milestone checkpoint](milestone-5.md) records passing functional checks, outstanding repository formatting debt, and verification limits.
+Milestone 5 first-release policy, agreed on **7 December 2026**. Implementation evidence was recorded on **8 December 2026**, with a line-ending correction on **9 December 2026**. Backend upload, listing, signed access URLs, internal cleanup, and the frontend photo workflow are implemented. The developer has manually verified live uploads, viewing, expiry, and the access-denial cases recorded below. The [milestone checkpoint](milestone-5.md) records passing functional checks, the resolved line-ending mismatch, and verification limits.
 
 Use fictional device photos without real customer information. Application metadata remains in local Docker PostgreSQL; Auth identities and private photo objects use the hosted development Supabase project.
 
@@ -83,7 +83,7 @@ A failed removal retains metadata for retry. If metadata deletion fails after ob
 - Final backend checkpoint: **1,833 tests across 89 suites passed**, including mocked HTTP/SDK tests. These mocks do not establish live Supabase behaviour.
 - Full database checkpoint: **365 tests across 12 suites passed**, including **101 attachment tests**, after all 11 migrations replayed into the clean isolated test database. Attachment cases cover constraints, permissions, resolved-claim rules, locking/concurrency, finalisation, and cleanup recovery with mocked Storage operations.
 - Full frontend checkpoint after upload integration: **950 browser tests passed**. This supersedes the earlier 857-test checkpoint and includes upload-form, multipart request, schema, file-size boundary, refresh, stale-response, and role/status checks. External services remain mocked.
-- Both applications' type checks, API/frontend builds, repository ESLint on rerun, changed-file formatting, and Git whitespace checks passed. The frontend build emitted approximately 640 kB of JavaScript before gzip. Repository-wide formatting failed on 202 existing files initially; formatting the two documentation files updated during the checkpoint leaves **200 pre-existing failures**, with none among changed/new files.
+- Both applications' type checks, API/frontend builds, repository ESLint on rerun, changed-file formatting, and Git whitespace checks passed. The frontend build emitted approximately 640 kB of JavaScript before gzip. Repository-wide formatting initially failed because of checkout line endings. On 9 December, all 200 files reported after running Prettier were confirmed identical to committed content. The root `.gitattributes` now aligns Git with Prettier using `* text=auto eol=lf`; formatting, lint, and both workspace type checks passed. Full test suites were not rerun for that line-ending-only follow-up.
 
 ### Manual live evidence reported by the developer
 
@@ -106,7 +106,6 @@ The public/direct-download checks used the existing uploaded object's path. A no
 
 ### Remaining work and limits
 
-- Resolve the 200 pre-existing repository formatting failures before treating every standard check as passing. See [the completed checkpoint review](milestone-5.md) for commands/results and the lint/browser-startup race.
 - Live deletion/recovery of a deliberately abandoned Storage object remains unverified; the cleanup lifecycle has automated database and mocked-provider coverage.
 - The manual checks above do not independently verify every role/status combination against hosted services; those boundaries also have automated backend/database and mocked-browser coverage.
 - User-facing deletion remains outside this slice. Available photos have no delete operation.

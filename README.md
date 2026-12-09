@@ -409,9 +409,9 @@ The developer reported live uploads/viewing and expiry checks, public/direct Sto
 
 ## Planned work and limitations
 
-The Milestone 5 checkpoint passed **1,833 backend tests**, **365 PostgreSQL tests**, and **950 mocked-service browser tests**, plus type checks, builds, and ESLint on rerun. Repository-wide formatting still reports **200 pre-existing files**; current changed/new files pass formatting. See the checkpoint for the live-cleanup verification gap and other limits.
+The 8 December Milestone 5 checkpoint passed **1,833 backend tests**, **365 PostgreSQL tests**, and **950 mocked-service browser tests**, plus type checks, builds, and ESLint on rerun. On 9 December, review confirmed that the 200 files reported after running Prettier were identical to committed content: Git's CRLF checkout behaviour conflicted with Prettier's LF output. The root `.gitattributes` now specifies `* text=auto eol=lf`. Formatting, lint, and both workspace type checks passed; the full test suites were not rerun for this line-ending-only follow-up. See the checkpoint for the live-cleanup verification gap and other limits.
 
-The next feature milestone is Milestone 6: the operational dashboard. Reliable n8n automation, staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later. The Milestone 5 checkpoint records the remaining formatting debt and verification limits rather than treating all repository checks as green.
+The next feature milestone is Milestone 6: the operational dashboard. Reliable n8n automation, staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later. The Milestone 5 checkpoint records the line-ending correction and remaining verification limits.
 
 History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store photo denial walkthrough is recorded; a complete real-service Playwright journey is unverified. Automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
 

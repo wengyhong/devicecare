@@ -6,7 +6,7 @@ Review date: **8 December 2026**. All claims, staff fixtures, devices, and polic
 
 The implemented slice supports authorised photo uploads and viewing through the claim-details screen. A claim can have multiple attachments, uploaded one at a time. The developer has reported successful live uploads/viewing and the access-denial checks detailed in [the attachment policy and evidence](private-attachments.md).
 
-The checkpoint review is complete: backend, database, browser, build, type, and lint checks passed, and no functional blocker was identified in the attachment review. The checkpoint is not fully green: repository-wide formatting fails on existing files outside the current changes. Live abandoned-object deletion/recovery remains unverified and is not implied by passing mocked-provider tests.
+The checkpoint review is complete: backend, database, browser, build, type, and lint checks passed, and no functional blocker was identified in the attachment review. The formatting failure reported on 8 December was resolved by the line-ending follow-up below. Live abandoned-object deletion/recovery remains unverified and is not implied by passing mocked-provider tests.
 
 ## Implemented behaviour and boundaries
 
@@ -32,11 +32,17 @@ Application-owned metadata uses the local development PostgreSQL database and Pr
 | Frontend production build        | Passed; emitted JavaScript is approximately 640 kB before gzip                                                     |
 | Repository ESLint                | Passed on rerun after the initial results-directory race described below                                           |
 | Changed/new-file formatting      | Passed                                                                                                             |
-| Repository-wide formatting       | **Failed: 200 pre-existing files remain** after formatting the two documentation files updated here                |
+| Repository-wide formatting       | Passed on 9 December after the line-ending follow-up; the earlier failure was caused by CRLF/LF configuration      |
 | Git whitespace check             | Passed; Git also emitted informational LF/CRLF conversion warnings                                                 |
 | Credential-pattern/ignore review | No matching secret-key/private-key patterns in changed/new files; real environment files are ignored and untracked |
 
 Backend/database tests use mocked Storage when exercising external operations. Browser tests intercept external services and use fictional sessions, API responses, and image downloads; they are not a real-service end-to-end suite. The initial ESLint process collided with Playwright deleting/recreating `test-results`; rerunning lint after browser startup passed. Avoid that simultaneous startup when reproducing the commands. The secret-pattern scan is a bounded review aid, not a guarantee that every possible secret format has been detected.
+
+## Line-ending follow-up: 9 December 2026
+
+Review of all 200 files reported as modified after running Prettier confirmed they were byte-for-byte identical to their committed blobs, with no content diff. The earlier formatting failure came from Git's `core.autocrlf=true` checkout behaviour conflicting with Prettier's LF output; it was incorrectly described as existing code-formatting debt.
+
+A root `.gitattributes` now specifies `* text=auto eol=lf`. Git confirms automatic text detection and LF checkout for text files. Repository formatting, lint, and both workspace type checks passed on 9 December. The full backend, database, and browser test counts above are the 8 December checkpoint results; those suites were not rerun for the line-ending-only follow-up.
 
 ## Live developer-reported checks
 
@@ -52,7 +58,6 @@ These are developer-run live checks, distinct from assistant-run automated check
 
 ## Remaining work and limitations
 
-- Resolve the existing repository-wide formatting debt before treating all standard checks as passing. No unrelated production files were reformatted in this checkpoint.
 - Live deletion/recovery of a deliberately abandoned Storage object has not been exercised. Real database tests verify the lifecycle with a mocked provider; no live cleanup was run during this checkpoint.
 - The remaining live role/status combinations are covered by automated backend/database and mocked-browser checks, rather than an exhaustive manual hosted-service walkthrough.
 - A full Playwright journey against real external services, hosted application PostgreSQL, deployment/operational hardening, CI, and application Docker images remain later work.
