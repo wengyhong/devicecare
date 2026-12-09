@@ -18,8 +18,63 @@ import {
   STORAGE_CLIENT,
 } from '../src/attachments/storage-client.provider.js';
 import { ClaimStatus, StaffRole } from '../src/generated/prisma/enums.js';
+import { DashboardService } from '../src/dashboard/dashboard.service.js';
 
 describe('Application startup configuration', () => {
+  it.each([undefined, 24])(
+    'registers the dashboard with SLA input %s and the shared database provider',
+    async (hours) => {
+      const count = jest
+        .fn<(query: unknown) => Promise<number>>()
+        .mockResolvedValue(2);
+      const module = await Test.createTestingModule({
+        imports: [
+          AppModule.register(
+            'postgresql://127.0.0.1:55433/devicecare_test',
+            'https://exampleproject.supabase.co',
+            14,
+            undefined,
+            undefined,
+            hours,
+          ),
+        ],
+      })
+        .overrideProvider(PrismaService)
+        .useValue({ claim: { count } })
+        .compile();
+      try {
+        await module.init();
+        const referenceTime = new Date('2026-12-09T12:00:00Z');
+        await expect(
+          module.get(DashboardService).countOverdueAssessments(
+            {
+              staffId: 'fictional-staff',
+              role: StaffRole.ADMIN,
+              storeIds: [],
+            },
+            referenceTime,
+          ),
+        ).resolves.toBe(2);
+        expect(count).toHaveBeenCalledWith({
+          where: {
+            AND: [
+              {
+                status: { in: ['SUBMITTED', 'ASSESSMENT'] },
+                createdAt: {
+                  lt: new Date(
+                    referenceTime.getTime() - (hours ?? 48) * 3_600_000,
+                  ),
+                },
+              },
+              {},
+            ],
+          },
+        });
+      } finally {
+        await module.close();
+      }
+    },
+  );
   it.each(['development', 'production'])(
     'rejects missing DATABASE_URL in %s',
     async (nodeEnv) => {
@@ -221,11 +276,19 @@ describe('Application startup configuration', () => {
   );
 
   it.each([
-    { bucket: undefined, expected: 'devicecare-claim-photos' },
-    { bucket: 'fictional-custom-photos', expected: 'fictional-custom-photos' },
+    {
+      bucket: undefined,
+      expected: 'devicecare-claim-photos',
+      hours: undefined,
+    },
+    {
+      bucket: 'fictional-custom-photos',
+      expected: 'fictional-custom-photos',
+      hours: '24',
+    },
   ])(
     'passes the validated Storage key and bucket $expected from createApp',
-    async ({ bucket, expected }) => {
+    async ({ bucket, expected, hours }) => {
       const environment = readEnvironment({
         NODE_ENV: 'test',
         DATABASE_URL: 'postgresql://127.0.0.1:55433/devicecare_test',
@@ -236,6 +299,7 @@ describe('Application startup configuration', () => {
           'fictional-test-only',
         ].join('_'),
         SUPABASE_STORAGE_BUCKET: bucket,
+        ASSESSMENT_SLA_HOURS: hours,
       });
       const app = {
         setGlobalPrefix: jest.fn(),
@@ -252,6 +316,7 @@ describe('Application startup configuration', () => {
           environment.RETURN_WINDOW_DAYS,
           environment.SUPABASE_STORAGE_SECRET_KEY,
           expected,
+          environment.ASSESSMENT_SLA_HOURS,
         );
       } finally {
         register.mockRestore();

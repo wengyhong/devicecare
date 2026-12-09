@@ -55,6 +55,8 @@ export const environmentSchema = z
       .max(100)
       .regex(/^[a-z0-9][a-z0-9-]*$/)
       .default(DEFAULT_ATTACHMENT_BUCKET),
+
+    ASSESSMENT_SLA_HOURS: z.coerce.number().int().min(1).max(8760).default(48),
   })
   .superRefine((environment, context) => {
     if (

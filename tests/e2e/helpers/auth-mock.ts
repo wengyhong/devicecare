@@ -123,6 +123,8 @@ export const fictionalClaimHistory = [
 ];
 
 export type MockServices = {
+  getDashboard: Handler;
+  dashboardCalls: { authorization: string | undefined }[];
   completeAction: Handler;
   actionCompletionCalls: {
     url: string;
@@ -275,6 +277,26 @@ export const test = base.extend<{ services: MockServices }>({
     async ({ page }, use) => {
       const session = createFictionalSession();
       const services: MockServices = {
+        getDashboard: (route) =>
+          route.fulfill({
+            json: {
+              generatedAt: '2026-12-09T12:00:00.000Z',
+              assessmentSlaHours: 48,
+              openClaims: 0,
+              claimsByStatus: {
+                SUBMITTED: 0,
+                ASSESSMENT: 0,
+                DECISION_PENDING: 0,
+                ACTION_IN_PROGRESS: 0,
+                RESOLVED: 0,
+              },
+              claimsByStore: [],
+              overdueAssessments: 0,
+              averageResolutionHours: null,
+              workQueue: { total: 0, items: [] },
+            },
+          }),
+        dashboardCalls: [],
         completeAction: (route) => route.fulfill({ status: 500 }),
         actionCompletionCalls: [],
         recordDecision: (route) => route.fulfill({ status: 500 }),
@@ -355,6 +377,17 @@ export const test = base.extend<{ services: MockServices }>({
       await page.route('**/*', async (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        if (
+          url.origin === apiOrigin &&
+          url.pathname === '/api/dashboard' &&
+          request.method() === 'GET'
+        ) {
+          services.dashboardCalls.push({
+            authorization: request.headers().authorization,
+          });
+          await services.getDashboard(route);
+          return;
+        }
         if (url.origin === appOrigin) {
           await route.continue();
           return;

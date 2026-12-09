@@ -8,6 +8,7 @@ import { ClaimsModule } from './claims/claims.module.js';
 import { AttachmentModule } from './attachments/attachment.module.js';
 
 import { DEFAULT_ATTACHMENT_BUCKET } from './attachments/attachment-policy.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
 
 @Module({ controllers: [HealthController] })
 export class AppModule {
@@ -17,6 +18,7 @@ export class AppModule {
     returnWindowDays: number,
     storageSecretKey?: string,
     storageBucket: string = DEFAULT_ATTACHMENT_BUCKET,
+    assessmentSlaHours: number = 48,
   ): DynamicModule {
     return {
       module: AppModule,
@@ -26,6 +28,7 @@ export class AppModule {
         DeviceModule,
         ClaimsModule.register(returnWindowDays),
         AttachmentModule.register(supabaseUrl, storageSecretKey, storageBucket),
+        DashboardModule.register(assessmentSlaHours),
       ],
     };
   }

@@ -81,7 +81,10 @@ export function ClaimDetailsPanel({
               claimId={result.data.id}
               expectedVersion={result.data.version}
               accessToken={accessToken}
-              onAssigned={() => setRefreshKey((current) => current + 1)}
+              onAssigned={() => {
+                setRefreshKey((current) => current + 1);
+                onClaimChanged?.();
+              }}
             />
           )}
           {warehouseStaffId !== null &&

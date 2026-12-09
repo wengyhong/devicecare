@@ -14,6 +14,7 @@ type Props = {
   refreshVersion?: number;
   canAssignAssessor: boolean;
   warehouseStaffId: string | null;
+  onSelect?: (claimId: string) => void;
 };
 
 export function ClaimListPanel({
@@ -22,6 +23,7 @@ export function ClaimListPanel({
   refreshVersion = 0,
   canAssignAssessor,
   warehouseStaffId,
+  onSelect,
 }: Props) {
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
   const [query, setQuery] = useState<GetClaimsQuery>({ page: 1, pageSize: 20 });
@@ -58,7 +60,7 @@ export function ClaimListPanel({
         content = (
           <ClaimListTable
             items={result.data.items}
-            onSelect={setSelectedClaimId}
+            onSelect={onSelect ?? setSelectedClaimId}
           />
         );
       }
@@ -144,15 +146,17 @@ export function ClaimListPanel({
           </Button>
         </nav>
       </section>
-      <ClaimDetailsPanel
-        staffRole={staffRole}
-        accessToken={accessToken}
-        canAssignAssessor={canAssignAssessor}
-        warehouseStaffId={warehouseStaffId}
-        onClaimChanged={() => setRefreshKey((current) => current + 1)}
-        claimId={selectedClaimId}
-        onClose={() => setSelectedClaimId(null)}
-      />
+      {!onSelect && (
+        <ClaimDetailsPanel
+          staffRole={staffRole}
+          accessToken={accessToken}
+          canAssignAssessor={canAssignAssessor}
+          warehouseStaffId={warehouseStaffId}
+          onClaimChanged={() => setRefreshKey((current) => current + 1)}
+          claimId={selectedClaimId}
+          onClose={() => setSelectedClaimId(null)}
+        />
+      )}
     </>
   );
 }

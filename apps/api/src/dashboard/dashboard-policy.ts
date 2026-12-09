@@ -1,0 +1,3 @@
+export const ASSESSMENT_SLA_HOURS = Symbol('ASSESSMENT_SLA_HOURS');
+
+export const DASHBOARD_QUEUE_LIMIT = 10;
