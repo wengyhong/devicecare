@@ -12,6 +12,7 @@ import type { TestingModule } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import { ClaimsService } from '../src/claims/claims.service.js';
+import { OutboxService } from '../src/automation/outbox.service.js';
 import { RETURN_WINDOW_DAYS } from '../src/claims/claim-policy.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import {
@@ -65,6 +66,7 @@ describe('Claim detail lookup', () => {
     module = await Test.createTestingModule({
       providers: [
         ClaimsService,
+        OutboxService,
         { provide: RETURN_WINDOW_DAYS, useValue: 14 },
         { provide: PrismaService, useValue: { claim: { findFirst } } },
       ],

@@ -25,6 +25,7 @@ import type { BeginAssessmentInput } from './begin-assessment.schema.js';
 import { CompleteAssessmentInput } from './complete-assessment.schema.js';
 import type { RecordDecisionInput } from './record-decision.schema.js';
 import type { CompleteActionInput } from './complete-action.schema.js';
+import { OutboxService } from '../automation/outbox.service.js';
 
 @Injectable()
 export class ClaimsService {
@@ -33,6 +34,8 @@ export class ClaimsService {
 
     @Inject(RETURN_WINDOW_DAYS)
     private readonly returnWindowDays: number,
+
+    private readonly outbox: OutboxService,
   ) {}
 
   async findPurchaseForSubmission(
@@ -87,34 +90,45 @@ export class ClaimsService {
       this.returnWindowDays,
     );
 
-    return this.prisma.claim.create({
-      data: {
-        purchaseRecordId: record.id,
-        submittedById: staff.staffId,
-        type: input.type,
-        description: input.description,
-        status: ClaimStatus.SUBMITTED,
-        version: 1,
-        history: {
-          create: {
-            actorId: staff.staffId,
-            claimVersion: 1,
-            action: ClaimHistoryAction.CLAIM_SUBMITTED,
-            fromStatus: null,
-            toStatus: ClaimStatus.SUBMITTED,
-            changes: {
-              purchaseRecordId: record.id,
-              type: input.type,
-              description: input.description,
-              policyVersion: 'v1',
-              evaluationDate,
-              purchaseDate,
-              warrantyMonths: record.warrantyMonths,
-              returnWindowDays: this.returnWindowDays,
+    return this.prisma.$transaction(async (tx) => {
+      const claim = await tx.claim.create({
+        data: {
+          purchaseRecordId: record.id,
+          submittedById: staff.staffId,
+          type: input.type,
+          description: input.description,
+          status: ClaimStatus.SUBMITTED,
+          version: 1,
+          history: {
+            create: {
+              actorId: staff.staffId,
+              claimVersion: 1,
+              action: ClaimHistoryAction.CLAIM_SUBMITTED,
+              fromStatus: null,
+              toStatus: ClaimStatus.SUBMITTED,
+              changes: {
+                purchaseRecordId: record.id,
+                type: input.type,
+                description: input.description,
+                policyVersion: 'v1',
+                evaluationDate,
+                purchaseDate,
+                warrantyMonths: record.warrantyMonths,
+                returnWindowDays: this.returnWindowDays,
+              },
             },
           },
         },
-      },
+      });
+
+      await this.outbox.enqueueClaimSubmitted(
+        claim.id,
+        record.storeId,
+        claim.createdAt,
+        tx,
+      );
+
+      return claim;
     });
   }
 

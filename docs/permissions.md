@@ -74,6 +74,38 @@ Each staff profile has one application role initially. A role permits an operati
 
 Admins manage assessment assignment but cannot act as warehouse assessors under this single-role baseline. Warehouse staff must be assigned the claim to begin or complete its assessment. An assignment target must be an eligible warehouse staff profile; assigning a claim does not grant its recipient a different role.
 
+## Automation permissions
+
+Milestone 7 permission baseline, agreed on **10 December 2026**, with an implementation checkpoint on **11 December 2026**. Claim submission enqueues its event in the same transaction as the claim and initial history. The authenticated callback, idempotent preview processing, delivery worker, bounded retries, and expired-lease recovery are implemented. Admin development-inbox reads, failed-event reads, and manual retry remain planned boundaries.
+
+| Operation                                        | Allowed caller                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Submit a claim and enqueue its event             | Store staff within their assigned stores, or admin across stores, under the existing claim-submission rules. |
+| Process an event into a notification preview     | n8n using a dedicated server-only callback credential.                                                       |
+| View the development inbox and failed-event list | Authenticated, active admin, resolved on the server.                                                         |
+| Manually retry a failed event                    | Authenticated, active admin; the service must also verify that the event is eligible for retry.              |
+| Claim queued work and record delivery attempts   | Internal backend worker; no public endpoint.                                                                 |
+
+- Staff access tokens, including admin tokens, do not grant callback access. The callback has a separate service-to-service authentication boundary; a staff role supplied in a request cannot establish that authority.
+- NestJS-to-n8n webhook delivery and n8n-to-NestJS callbacks use separate credentials. Credentials remain server-side and outside frontend code, URLs, logs, committed environment files, and workflow exports. Examples use placeholders; callback processing must not be enabled without its configured credential.
+- The receiver accepts only an event reference and loads the stored event and its claim/store references from PostgreSQL. Request-supplied claim IDs, store IDs, roles, or actor identities cannot broaden access or redirect processing to another claim. Stored event type, version, and payload are validated before creating a preview.
+- Notification processing uses the event ID as its idempotency identity. Repeated delivery returns the existing preview without creating another record or replacing its saved content. The unique `NotificationPreview.eventId` constraint supports this boundary; service, HTTP, and PostgreSQL tests cover validation, duplicate processing, concurrency, and rollback.
+- Notification previews do not send customer messages. A `processed` confirmation means the preview record was persisted or already existed. The worker marks an event `DELIVERED` only after accepting the matching confirmation and atomically completing its active delivery attempt. This confirms a development preview, not customer-message delivery.
+- The worker starts when outgoing delivery is configured. Configuration requires separate outgoing and callback credentials. Each cycle recovers at most one expired lease and dispatches at most one pending event; cycles do not overlap within a worker. HTTP delivery runs outside database transactions. Conditional updates check lease ownership, expiry, and, where used for retry decisions, the attempt count. A stale worker cannot overwrite a newer lease.
+- Automatic delivery allows five total attempts, including the first attempt. Retryable failures use delays of 5, 10, 20, and 40 seconds; timing also includes HTTP duration and polling. Non-retryable failures or an exhausted attempt budget leave the event `FAILED`. An expired lease records an unknown outcome as `LEASE_EXPIRED`, then reschedules or fails the event under the same attempt budget. Event IDs remain stable across retries, and attempt numbers are never reset. This design controls duplicates; it does not promise exactly-once external delivery.
+- Planned inbox reads and manual retries must enforce active admin access in NestJS on every request. Frontend visibility is only a convenience. Internal worker access does not grant a browser a way to enqueue arbitrary events, claim work, or write attempt history.
+
+### Automation checkpoint evidence
+
+The local workflow uses n8n **3.5.6** and the sequence **Webhook → HTTP Request → Respond to Webhook**. Separate Header Auth credentials protect each direction. The callback accepts `{ eventId }`, persists or finds the preview, and returns its confirmation before n8n responds to the sender. Workflow credentials are stored in the local n8n instance; no workflow export has been committed yet.
+
+- Manual and automatic delivery returned the same notification ID for the same event. PostgreSQL confirmed one preview despite repeated processing.
+- The local n8n test webhook rejected both missing and incorrect credentials with **403**. The published local endpoint also rejected a request without credentials.
+- During an n8n outage, a new claim remained `SUBMITTED` with its initial history and durable outbox event. One event exhausted five attempts and remained `FAILED` with no preview. A second event recovered after n8n restarted: attempts one through three failed, attempt four succeeded with HTTP **200**, and PostgreSQL confirmed a cleared lease and exactly one preview.
+- The backend regression suite passed **2,335 tests across 118 suites** at this checkpoint. The full isolated PostgreSQL suite passed **697 tests across 14 suites**, including **246 outbox tests**. Worker tests cover delayed startup, disabled configuration, repeated cycles, no overlap, controlled error logging, retrying cycles after errors, and shutdown that waits for active work before database disconnection. Repository lint and formatting, the API build, and Docker Compose configuration checks also passed before the checkpoint commit.
+
+This is a partial Milestone 7 checkpoint. Admin inbox and failed-event views, authorised manual retry, overdue assessment follow-ups, importable workflow exports without secrets, and deployed automation verification remain outstanding. All delivery evidence above is for a local development notification preview; no customer messages were sent.
+
 ## Identity and server-owned authority
 
 - The backend authenticates callers to the current-staff endpoint by verifying a Supabase access token. Future protected operations must use the same authentication boundary and enforce their operation-specific permissions.

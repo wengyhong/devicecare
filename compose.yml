@@ -33,5 +33,18 @@ services:
       timeout: 3s
       retries: 10
 
+  n8n:
+    image: n8nio/n8n:3.5.6
+    profiles: ['automation']
+    ports:
+      - '127.0.0.1:5678:5678'
+    environment:
+      TZ: UTC
+      GENERIC_TIMEZONE: UTC
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: 'true'
+      N8N_SECURE_COOKIE: 'false'
+    volumes:
+      - devicecare-n8n-data:/home/node/.n8n
 volumes:
   devicecare-dev-data:
+  devicecare-n8n-data:

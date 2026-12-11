@@ -413,15 +413,21 @@ The authenticated dashboard displays scoped open claims, counts by status and st
 
 The full **1,017 mocked-service browser tests** and **1,940 backend Jest tests across 103 suites** passed, along with the frontend production build, type checking, targeted lint, and formatting checks. Dashboard development also passed **84 isolated PostgreSQL integration tests**; the full database suite was not rerun at this checkpoint. The developer reported live store, warehouse, admin, and assignment-refresh checks matching expectations. A separate live support-account check remains unverified. See [dashboard definitions, evidence, and limitations](docs/dashboard.md), including in-memory aggregation costs and the absence of background polling. Deployment remains unverified.
 
+## Milestone 7: automation checkpoint
+
+Claim submission now saves a durable outbox event atomically with the claim and initial history. A backend worker sends events to local n8n 3.5.6, validates the callback confirmation, and records delivery attempts with bounded retries and expired-lease recovery. The receiver creates one development notification preview per event ID. Local authentication rejection, repeated processing, automatic delivery, and recovery after an n8n outage were verified; no customer messages are sent.
+
+The backend regression suite passed **2,335 tests across 118 suites**, and the full isolated PostgreSQL suite passed **697 tests across 14 suites**. See [the automation permission baseline and checkpoint evidence](docs/permissions.md#automation-permissions) for delivery semantics and verification limits. Admin inbox and failed-event views, authorised manual retry, overdue follow-ups, workflow exports, and deployed automation verification remain outstanding.
+
 ## Planned work and limitations
 
 The 8 December Milestone 5 checkpoint passed **1,833 backend tests**, **365 PostgreSQL tests**, and **950 mocked-service browser tests**, plus type checks, builds, and ESLint on rerun. On 9 December, review confirmed that the 200 files reported after running Prettier were identical to committed content: Git's CRLF checkout behaviour conflicted with Prettier's LF output. The root `.gitattributes` now specifies `* text=auto eol=lf`. Formatting, lint, and both workspace type checks passed; the full test suites were not rerun for this line-ending-only follow-up. See the checkpoint for the live-cleanup verification gap and other limits.
 
-The next feature milestone is Milestone 7: reliable n8n automation. Staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later. The Milestone 5 checkpoint records the line-ending correction and attachment verification limits; the dashboard document records the Milestone 6 evidence and remaining limits.
+Milestone 7 remains in progress with the automation checkpoint above. Staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later. The Milestone 5 checkpoint records the line-ending correction and attachment verification limits; the dashboard document records the Milestone 6 evidence and remaining limits.
 
 History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store photo denial walkthrough is recorded; a complete real-service Playwright journey is unverified. Automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
 
-Application data is still in local Docker PostgreSQL. Supabase Auth and private Storage are live in the development project. Hosted application PostgreSQL, n8n, an LLM provider, application deployment, and production operational behaviour are unconfigured or unverified. No real refunds, payments, or customer messages are implemented.
+Application data is still in local Docker PostgreSQL. Supabase Auth and private Storage are live in the development project, and n8n runs locally in Docker. Hosted application PostgreSQL, deployed n8n, an LLM provider, application deployment, and production operational behaviour are unconfigured or unverified. No real refunds, payments, or customer messages are implemented.
 
 ## AI assistance
 

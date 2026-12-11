@@ -1,6 +1,208 @@
 import { describe, expect, it } from '@jest/globals';
 import { readEnvironment } from '../src/config.js';
 
+describe('n8n outgoing webhook credential configuration', () => {
+  const url = 'http://127.0.0.1:5678/webhook/fictional-flow';
+
+  it('allows outgoing delivery to remain unconfigured', () => {
+    expect(readEnvironment({}).N8N_WEBHOOK_SECRET).toBeUndefined();
+  });
+
+  it.each(['a'.repeat(64), '0123456789abcdef'.repeat(4)])(
+    'accepts a correctly formatted fictional outgoing credential; case %#',
+    (value) => {
+      expect(
+        readEnvironment({
+          N8N_WEBHOOK_URL: url,
+          N8N_WEBHOOK_SECRET: value,
+          AUTOMATION_CALLBACK_SECRET: 'b'.repeat(64),
+        }).N8N_WEBHOOK_SECRET,
+      ).toBe(value);
+    },
+  );
+
+  it.each([
+    '',
+    'a'.repeat(63),
+    'a'.repeat(65),
+    'A'.repeat(64),
+    'g'.repeat(64),
+    ` ${'a'.repeat(64)}`,
+    `${'a'.repeat(64)} `,
+    `${'a'.repeat(64)}\n`,
+  ])(
+    'rejects an invalid outgoing credential without exposing its value; case %#',
+    (value) => {
+      expect(() =>
+        readEnvironment({
+          N8N_WEBHOOK_URL: url,
+          N8N_WEBHOOK_SECRET: value,
+          AUTOMATION_CALLBACK_SECRET: 'b'.repeat(64),
+        }),
+      ).toThrow(/^Invalid environment configuration: N8N_WEBHOOK_SECRET$/);
+    },
+  );
+});
+
+describe('n8n webhook URL configuration', () => {
+  it('allows the delivery destination to remain unconfigured', () => {
+    expect(readEnvironment({}).N8N_WEBHOOK_URL).toBeUndefined();
+  });
+
+  it.each([
+    'http://127.0.0.1:5678/webhook/fictional-flow',
+    'https://n8n.example.invalid/webhook/fictional-flow',
+    'http://host.docker.internal:5678/webhook/fictional-flow',
+  ])('accepts HTTP(S) destination %s without changing it', (value) => {
+    expect(
+      readEnvironment({
+        N8N_WEBHOOK_URL: value,
+        N8N_WEBHOOK_SECRET: 'a'.repeat(64),
+        AUTOMATION_CALLBACK_SECRET: 'b'.repeat(64),
+      }).N8N_WEBHOOK_URL,
+    ).toBe(value);
+  });
+
+  it.each([
+    { name: 'empty', value: '' },
+    { name: 'whitespace', value: '   ' },
+    { name: 'relative URL', value: '/webhook/fictional-flow' },
+    { name: 'invalid URL', value: 'fictional-invalid-url' },
+    { name: 'incomplete URL', value: 'http://' },
+    { name: 'FTP protocol', value: 'ftp://n8n.example.invalid/webhook/flow' },
+    { name: 'file protocol', value: 'file:///fictional-workflow' },
+    { name: 'data protocol', value: 'data:text/plain,fictional' },
+    {
+      name: 'embedded user',
+      value: 'https://fictional-user@n8n.example.invalid/webhook/flow',
+    },
+    {
+      name: 'embedded user and password',
+      value:
+        'https://fictional-user:fictional-password@n8n.example.invalid/webhook/flow',
+    },
+    {
+      name: 'embedded password without a user',
+      value: 'https://:fictional-password@n8n.example.invalid/webhook/flow',
+    },
+    {
+      name: 'query parameters',
+      value: 'https://n8n.example.invalid/webhook/flow?token=fictional',
+    },
+    {
+      name: 'fragment',
+      value: 'https://n8n.example.invalid/webhook/flow#fictional',
+    },
+  ])(
+    'rejects $name without exposing the value or throwing a URL-parser error',
+    ({ value }) => {
+      expect(() =>
+        readEnvironment({
+          N8N_WEBHOOK_URL: value,
+          N8N_WEBHOOK_SECRET: 'a'.repeat(64),
+          AUTOMATION_CALLBACK_SECRET: 'b'.repeat(64),
+        }),
+      ).toThrow(
+        /^Invalid environment configuration: N8N_WEBHOOK_URL(, N8N_WEBHOOK_URL)*$/,
+      );
+    },
+  );
+});
+
+describe('Related automation configuration', () => {
+  const url = 'http://127.0.0.1:5678/webhook/fictional-flow';
+
+  it('requires callback authentication when outgoing delivery is configured and reports only the missing field', () => {
+    expect(() =>
+      readEnvironment({
+        N8N_WEBHOOK_URL: url,
+        N8N_WEBHOOK_SECRET: 'a'.repeat(64),
+      }),
+    ).toThrow(
+      /^Invalid environment configuration: AUTOMATION_CALLBACK_SECRET$/,
+    );
+  });
+
+  it('still permits callback-only configuration for manual receiver testing', () => {
+    const environment = readEnvironment({
+      AUTOMATION_CALLBACK_SECRET: 'b'.repeat(64),
+    });
+    expect(environment.AUTOMATION_CALLBACK_SECRET).toBe('b'.repeat(64));
+    expect(environment.N8N_WEBHOOK_URL).toBeUndefined();
+    expect(environment.N8N_WEBHOOK_SECRET).toBeUndefined();
+  });
+
+  it('requires the outgoing credential when a webhook URL is set', () => {
+    expect(() => readEnvironment({ N8N_WEBHOOK_URL: url })).toThrow(
+      /^Invalid environment configuration: N8N_WEBHOOK_SECRET$/,
+    );
+  });
+
+  it('requires the webhook URL when an outgoing credential is set', () => {
+    expect(() =>
+      readEnvironment({ N8N_WEBHOOK_SECRET: 'a'.repeat(64) }),
+    ).toThrow(/^Invalid environment configuration: N8N_WEBHOOK_URL$/);
+  });
+
+  it('rejects reuse of the callback credential for outgoing delivery without exposing the value', () => {
+    const value = 'a'.repeat(64);
+    expect(() =>
+      readEnvironment({
+        N8N_WEBHOOK_URL: url,
+        N8N_WEBHOOK_SECRET: value,
+        AUTOMATION_CALLBACK_SECRET: value,
+      }),
+    ).toThrow(/^Invalid environment configuration: N8N_WEBHOOK_SECRET$/);
+  });
+
+  it('accepts paired outgoing settings and a distinct callback credential', () => {
+    const settings = {
+      N8N_WEBHOOK_URL: url,
+      N8N_WEBHOOK_SECRET: 'a'.repeat(64),
+      AUTOMATION_CALLBACK_SECRET: 'b'.repeat(64),
+    };
+    expect(readEnvironment(settings)).toMatchObject(settings);
+  });
+});
+
+describe('Automation callback credential configuration', () => {
+  it('allows the callback credential to remain unconfigured', () => {
+    expect(readEnvironment({}).AUTOMATION_CALLBACK_SECRET).toBeUndefined();
+  });
+
+  it.each(['a'.repeat(64), '0123456789abcdef'.repeat(4)])(
+    'accepts a correctly formatted fictional credential %# without changing it',
+    (value) => {
+      expect(
+        readEnvironment({ AUTOMATION_CALLBACK_SECRET: value })
+          .AUTOMATION_CALLBACK_SECRET,
+      ).toBe(value);
+    },
+  );
+
+  it.each([
+    { name: 'empty', value: '' },
+    { name: 'too short', value: 'a'.repeat(63) },
+    { name: 'too long', value: 'a'.repeat(65) },
+    { name: 'uppercase', value: 'A'.repeat(64) },
+    { name: 'non-hexadecimal', value: 'g'.repeat(64) },
+    { name: 'leading space', value: ` ${'a'.repeat(64)}` },
+    { name: 'trailing space', value: `${'a'.repeat(64)} ` },
+    { name: 'trailing newline', value: `${'a'.repeat(64)}\n` },
+    {
+      name: 'internal whitespace',
+      value: `${'a'.repeat(31)} ${'b'.repeat(32)}`,
+    },
+    { name: 'placeholder', value: 'YOUR_64_CHARACTER_LOWERCASE_HEX_SECRET' },
+  ])('rejects $name input without exposing its value', ({ value }) => {
+    expect(() =>
+      readEnvironment({ AUTOMATION_CALLBACK_SECRET: value }),
+    ).toThrow(
+      /^Invalid environment configuration: AUTOMATION_CALLBACK_SECRET$/,
+    );
+  });
+});
+
 describe('Assessment SLA environment configuration', () => {
   it('defaults to 48 elapsed hours when the setting is absent', () => {
     expect(readEnvironment({}).ASSESSMENT_SLA_HOURS).toBe(48);

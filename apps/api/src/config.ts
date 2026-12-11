@@ -41,11 +41,39 @@ export const environmentSchema = z
 
     RETURN_WINDOW_DAYS: z.coerce.number().int().positive().default(14),
 
+    N8N_WEBHOOK_URL: z
+      .url()
+      .refine((value) => {
+        try {
+          const url = new URL(value);
+
+          return (
+            ['http:', 'https:'].includes(url.protocol) &&
+            url.username === '' &&
+            url.password === '' &&
+            url.search === '' &&
+            url.hash === ''
+          );
+        } catch {
+          return false;
+        }
+      }, 'Expected an HTTP(S) webhook URL without credentials, query parameters, or a fragment')
+      .optional(),
+
+    N8N_WEBHOOK_SECRET: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     SUPABASE_STORAGE_SECRET_KEY: z
       .string()
       .trim()
       .startsWith('sb_secret_')
       .min('sb_secret_'.length + 1)
+      .optional(),
+
+    AUTOMATION_CALLBACK_SECRET: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
       .optional(),
 
     SUPABASE_STORAGE_BUCKET: z
@@ -67,6 +95,41 @@ export const environmentSchema = z
         code: 'custom',
         path: ['SUPABASE_URL'],
         message: 'Supabase URL is required when Storage is configured',
+      });
+    }
+
+    const hasUrl = environment.N8N_WEBHOOK_URL !== undefined;
+    const hasSecret = environment.N8N_WEBHOOK_SECRET !== undefined;
+
+    if (hasUrl !== hasSecret) {
+      context.addIssue({
+        code: 'custom',
+        path: [hasUrl ? 'N8N_WEBHOOK_SECRET' : 'N8N_WEBHOOK_URL'],
+        message: 'Configure the n8n webhook URL and secret together',
+      });
+    }
+
+    if (
+      environment.N8N_WEBHOOK_SECRET !== undefined &&
+      environment.N8N_WEBHOOK_SECRET === environment.AUTOMATION_CALLBACK_SECRET
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['N8N_WEBHOOK_SECRET'],
+        message: 'Webhook and callback credentials must differ',
+      });
+    }
+
+    if (
+      hasUrl &&
+      hasSecret &&
+      environment.AUTOMATION_CALLBACK_SECRET === undefined
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['AUTOMATION_CALLBACK_SECRET'],
+        message:
+          'Callback authentication is required when n8n delivery is configured',
       });
     }
   });

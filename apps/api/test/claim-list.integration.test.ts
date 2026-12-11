@@ -12,6 +12,7 @@ import {
 import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import type { RecordDecisionInput } from '../src/claims/record-decision.schema.js';
 import { ClaimsService } from '../src/claims/claims.service.js';
+import { OutboxService } from '../src/automation/outbox.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import {
   ClaimHistoryAction,
@@ -42,7 +43,7 @@ describe('Scoped claim reads with PostgreSQL', () => {
   beforeAll(async () => {
     prisma = new PrismaService(loadTestDatabaseUrl());
     await prisma.$connect();
-    service = new ClaimsService(prisma, 14);
+    service = new ClaimsService(prisma, 14, new OutboxService());
   });
 
   beforeEach(async () => {

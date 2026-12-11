@@ -11,6 +11,7 @@ import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import { ClaimsService } from '../src/claims/claims.service.js';
+import { OutboxService } from '../src/automation/outbox.service.js';
 import { RETURN_WINDOW_DAYS } from '../src/claims/claim-policy.js';
 import type { RecordDecisionInput } from '../src/claims/record-decision.schema.js';
 import { PrismaService } from '../src/database/prisma.service.js';
@@ -92,6 +93,7 @@ describe('Record decision transaction', () => {
     module = await Test.createTestingModule({
       providers: [
         ClaimsService,
+        OutboxService,
         { provide: RETURN_WINDOW_DAYS, useValue: 14 },
         { provide: PrismaService, useValue: { $transaction: transaction } },
       ],

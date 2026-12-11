@@ -9,6 +9,7 @@ import { AttachmentModule } from './attachments/attachment.module.js';
 
 import { DEFAULT_ATTACHMENT_BUCKET } from './attachments/attachment-policy.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
+import { N8nDeliveryConfiguration } from './automation/automation-policy.js';
 
 @Module({ controllers: [HealthController] })
 export class AppModule {
@@ -19,6 +20,8 @@ export class AppModule {
     storageSecretKey?: string,
     storageBucket: string = DEFAULT_ATTACHMENT_BUCKET,
     assessmentSlaHours: number = 48,
+    callbackSecret?: string,
+    deliveryConfiguration?: Readonly<N8nDeliveryConfiguration>,
   ): DynamicModule {
     return {
       module: AppModule,
@@ -26,7 +29,11 @@ export class AppModule {
         DatabaseModule.register(databaseUrl),
         AuthModule.register(supabaseUrl),
         DeviceModule,
-        ClaimsModule.register(returnWindowDays),
+        ClaimsModule.register(
+          returnWindowDays,
+          callbackSecret,
+          deliveryConfiguration,
+        ),
         AttachmentModule.register(supabaseUrl, storageSecretKey, storageBucket),
         DashboardModule.register(assessmentSlaHours),
       ],

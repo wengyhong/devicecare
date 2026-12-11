@@ -114,6 +114,7 @@ model Claim{
   decision Decision?
   history ClaimHistory[]
 attachments Attachment[]
+outboxEvents OutboxEvent[]
   @@index([purchaseRecordId])
   @@index([submittedById])
   @@index([assignedAssessorId])
@@ -215,4 +216,70 @@ model Attachment{
   @@index([claimId, createdAt])
   @@index([uploadedById])
   @@index([status, updatedAt])
+}
+  enum OutboxStatus{
+    PENDING
+    PROCESSING
+    DELIVERED
+    FAILED
+  }
+enum OutboxAttemptStatus {
+  STARTED
+  SUCCEEDED
+  FAILED
+  LEASE_EXPIRED
+}
+  model OutboxEvent {
+  id               String       @id @default(uuid()) @db.Uuid
+  claimId          String       @db.Uuid
+  eventType        String       @db.VarChar(100)
+  schemaVersion    Int          @default(1)
+  payload          Json         @db.JsonB
+  deduplicationKey String       @unique @db.VarChar(200)
+  status           OutboxStatus @default(PENDING)
+  occurredAt       DateTime     @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime     @default(now()) @updatedAt @db.Timestamptz(3)
+
+  attemptCount   Int       @default(0)
+  nextAttemptAt  DateTime  @default(now()) @db.Timestamptz(3)
+  leaseToken     String?   @db.Uuid
+  leaseExpiresAt DateTime? @db.Timestamptz(3)
+  deliveredAt    DateTime? @db.Timestamptz(3)
+  lastError      String?   @db.VarChar(1000)
+attempts OutboxDeliveryAttempt[]
+  notificationPreview NotificationPreview?
+  claim Claim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+
+  @@index([claimId, occurredAt])
+  @@index([status, nextAttemptAt])
+  @@index([status, leaseExpiresAt])
+}
+
+model OutboxDeliveryAttempt {
+  id           String              @id @default(uuid()) @db.Uuid
+  eventId      String              @db.Uuid
+  attemptNumber Int
+  leaseToken   String              @unique @db.Uuid
+  status       OutboxAttemptStatus @default(STARTED)
+  startedAt    DateTime            @default(now()) @db.Timestamptz(3)
+  finishedAt   DateTime?           @db.Timestamptz(3)
+  httpStatus   Int?
+  error        String?             @db.VarChar(1000)
+
+  event OutboxEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  @@unique([eventId, attemptNumber])
+}
+
+model NotificationPreview {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventId   String   @unique @db.Uuid
+  title     String   @db.VarChar(200)
+  body      String   @db.VarChar(2000)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  event OutboxEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt, id])
 }

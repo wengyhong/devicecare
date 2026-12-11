@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import { ClaimsService } from '../src/claims/claims.service.js';
+import { OutboxService } from '../src/automation/outbox.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { Prisma } from '../src/generated/prisma/client.js';
 import { ClaimStatus, StaffRole } from '../src/generated/prisma/enums.js';
@@ -36,6 +37,7 @@ describe('Claim list query', () => {
     module = await Test.createTestingModule({
       providers: [
         ClaimsService,
+        OutboxService,
         { provide: RETURN_WINDOW_DAYS, useValue: 14 },
         {
           provide: PrismaService,
