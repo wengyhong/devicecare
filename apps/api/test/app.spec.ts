@@ -28,6 +28,7 @@ import { AutomationModule } from '../src/automation/automation.module.js';
 import { OutboxDispatcherService } from '../src/automation/outbox-dispatcher.service.js';
 import { N8NWebhookClient } from '../src/automation/n8n-webhook-client.js';
 import { OutboxWorkerService } from '../src/automation/outbox-worker.service.js';
+import { AutomationAdminService } from '../src/automation/automation-admin.service.js';
 
 describe('Application startup configuration', () => {
   it.each([
@@ -71,6 +72,9 @@ describe('Application startup configuration', () => {
         );
         expect(module.get(N8NWebhookClient)).toBeInstanceOf(N8NWebhookClient);
         expect(worker).toBeInstanceOf(OutboxWorkerService);
+        expect(module.get(AutomationAdminService)).toBeInstanceOf(
+          AutomationAdminService,
+        );
         const modules = [...module.get(ModulesContainer).values()];
         expect(
           modules.filter((entry) => entry.metatype === AutomationModule),

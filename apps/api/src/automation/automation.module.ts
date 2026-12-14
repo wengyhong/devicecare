@@ -11,6 +11,8 @@ import { AutomationCallbackController } from './automation-callback.controller.j
 import { OutboxDispatcherService } from './outbox-dispatcher.service.js';
 import { N8NWebhookClient } from './n8n-webhook-client.js';
 import { OutboxWorkerService } from './outbox-worker.service.js';
+import { AutomationAdminService } from './automation-admin.service.js';
+import { AutomationAdminController } from './automation-admin.controller.js';
 
 @Module({
   providers: [
@@ -41,7 +43,10 @@ export class AutomationModule {
           provide: N8N_DELIVERY_CONFIGURATION,
           useValue: deliveryConfiguration ?? null,
         },
+
+        AutomationAdminService,
       ],
+      controllers: [AutomationAdminController],
     };
   }
 }

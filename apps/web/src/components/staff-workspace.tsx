@@ -5,6 +5,7 @@ import { DeviceRegistrationPanel } from './device-registration-panel';
 import { DeviceLookupForm } from './device-lookup-form';
 import { ClaimListPanel } from './claim-list-panel';
 import { ClaimDetailsPanel } from './claim-details-panel';
+import { OutboxEventListPanel } from './outbox-event-list-panel';
 
 type Props = { staff: StaffAccess; accessToken: string };
 
@@ -42,6 +43,12 @@ export function StaffWorkspace({ staff, accessToken }: Props) {
         warehouseStaffId={warehouseStaffId}
         onSelect={setSelectedClaimId}
       />
+      {staff.role === 'ADMIN' && (
+        <OutboxEventListPanel
+          accessToken={accessToken}
+          onSelectClaim={setSelectedClaimId}
+        />
+      )}
       <ClaimDetailsPanel
         staffRole={staff.role}
         accessToken={accessToken}

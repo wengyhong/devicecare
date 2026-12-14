@@ -123,6 +123,12 @@ export const fictionalClaimHistory = [
 ];
 
 export type MockServices = {
+  getOutboxEvents: Handler;
+  outboxEventListCalls: {
+    url: string;
+    method: string;
+    authorization: string | undefined;
+  }[];
   getDashboard: Handler;
   dashboardCalls: { authorization: string | undefined }[];
   completeAction: Handler;
@@ -277,6 +283,11 @@ export const test = base.extend<{ services: MockServices }>({
     async ({ page }, use) => {
       const session = createFictionalSession();
       const services: MockServices = {
+        getOutboxEvents: (route) =>
+          route.fulfill({
+            json: { items: [], total: 0, page: 1, pageSize: 20 },
+          }),
+        outboxEventListCalls: [],
         getDashboard: (route) =>
           route.fulfill({
             json: {
@@ -377,6 +388,19 @@ export const test = base.extend<{ services: MockServices }>({
       await page.route('**/*', async (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        if (
+          url.origin === apiOrigin &&
+          url.pathname === '/api/automation/events' &&
+          request.method() === 'GET'
+        ) {
+          services.outboxEventListCalls.push({
+            url: request.url(),
+            method: request.method(),
+            authorization: request.headers().authorization,
+          });
+          await services.getOutboxEvents(route);
+          return;
+        }
         if (
           url.origin === apiOrigin &&
           url.pathname === '/api/dashboard' &&
