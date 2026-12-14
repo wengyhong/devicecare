@@ -40,16 +40,21 @@ export class OutboxService {
       where: {
         status: OutboxStatus.PENDING,
         nextAttemptAt: { lte: referenceTime },
+        attemptCount: {
+          lt: tx.outboxEvent.fields.attemptLimit,
+        },
       },
       orderBy: [{ nextAttemptAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
     });
   }
 
   async tryClaimEvent(
-    candidate: Pick<OutboxEvent, 'id' | 'attemptCount'>,
+    candidate: Pick<OutboxEvent, 'id' | 'attemptCount' | 'attemptLimit'>,
     referenceTime: Date,
     tx: Prisma.TransactionClient,
   ) {
+    if (candidate.attemptCount >= candidate.attemptLimit) return null;
+
     const leaseToken = randomUUID();
 
     const leaseExpiresAt = new Date(
@@ -62,6 +67,7 @@ export class OutboxService {
         status: OutboxStatus.PENDING,
         attemptCount: candidate.attemptCount,
         nextAttemptAt: { lte: referenceTime },
+        attemptLimit: candidate.attemptLimit,
       },
       data: {
         status: OutboxStatus.PROCESSING,
@@ -146,18 +152,19 @@ export class OutboxService {
     eventId: string,
     leaseToken: string,
     attemptCount: number,
+    attemptLimit: number,
     failure: Extract<N8nDeliveryResult, { status: 'failed' }>,
     referenceTime: Date,
     tx: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const shouldRetry =
-      failure.retryable && attemptCount < DEFAULT_DELIVERY_POLICY.maxAttempts;
+    const shouldRetry = failure.retryable && attemptCount < attemptLimit;
 
     const updated = await tx.outboxEvent.updateMany({
       where: {
         id: eventId,
         leaseToken,
         attemptCount,
+        attemptLimit,
         status: OutboxStatus.PROCESSING,
         leaseExpiresAt: { gt: referenceTime },
       },
@@ -218,15 +225,17 @@ export class OutboxService {
     eventId: string,
     leaseToken: string,
     attemptCount: number,
+    attemptLimit: number,
     referenceTime: Date,
     tx: Prisma.TransactionClient,
   ): Promise<boolean> {
-    const shouldRetry = attemptCount < DEFAULT_DELIVERY_POLICY.maxAttempts;
+    const shouldRetry = attemptCount < attemptLimit;
     const updated = await tx.outboxEvent.updateMany({
       where: {
         id: eventId,
         leaseToken,
         attemptCount,
+        attemptLimit,
         status: OutboxStatus.PROCESSING,
         leaseExpiresAt: { lte: referenceTime },
       },

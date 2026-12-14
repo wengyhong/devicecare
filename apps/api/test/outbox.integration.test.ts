@@ -118,6 +118,7 @@ describe('Automation outbox database constraints', () => {
       payload: { storeId },
       deduplicationKey: `fictional-event:${randomUUID()}`,
       occurredAt: startedAt,
+      attemptLimit: Math.max(5, overrides.attemptCount ?? 0),
       ...overrides,
     };
   }
@@ -720,6 +721,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               attempt.leaseToken,
               event.attemptCount,
+              event.attemptLimit,
               referenceTime,
               tx,
             ),
@@ -763,6 +765,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               attempt.leaseToken,
               event.attemptCount,
+              event.attemptLimit,
               event.leaseExpiresAt!,
               tx,
             ),
@@ -790,6 +793,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               attempt.leaseToken,
               event.attemptCount,
+              event.attemptLimit,
               event.leaseExpiresAt!,
               tx,
             ),
@@ -827,6 +831,90 @@ describe('Automation outbox database constraints', () => {
     }
 
     it.each([
+      { count: 2, limit: 3, expected: OutboxStatus.PENDING },
+      { count: 3, limit: 3, expected: OutboxStatus.FAILED },
+      { count: 5, limit: 6, expected: OutboxStatus.PENDING },
+      { count: 6, limit: 6, expected: OutboxStatus.FAILED },
+    ])(
+      'recovers expired attempt $count under its stored limit $limit as $expected',
+      async ({ count, limit, expected }) => {
+        const event = await prisma.outboxEvent.create({
+          data: eventData({
+            status: OutboxStatus.PROCESSING,
+            attemptCount: count,
+            attemptLimit: limit,
+            leaseToken: randomUUID(),
+            leaseExpiresAt: finishedAt,
+          }),
+        });
+        await expect(
+          prisma.$transaction((tx) =>
+            service.tryRecoverExpiredEvent(
+              event.id,
+              event.leaseToken!,
+              count,
+              limit,
+              finishedAt,
+              tx,
+            ),
+          ),
+        ).resolves.toBe(true);
+        await expect(
+          prisma.outboxEvent.findUnique({ where: { id: event.id } }),
+        ).resolves.toMatchObject({
+          status: expected,
+          attemptCount: count,
+          attemptLimit: limit,
+          leaseToken: null,
+          leaseExpiresAt: null,
+          lastError: 'lease_expired',
+        });
+      },
+    );
+
+    it('rejects a stale allowance without changing the event', async () => {
+      const event = await fixture();
+      await expect(
+        prisma.$transaction((tx) =>
+          service.tryRecoverExpiredEvent(
+            event.id,
+            event.leaseToken!,
+            event.attemptCount,
+            event.attemptLimit + 1,
+            finishedAt,
+            tx,
+          ),
+        ),
+      ).resolves.toBe(false);
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: event.id } }),
+      ).resolves.toEqual(event);
+    });
+
+    it.each([
+      { attemptLimit: 0 },
+      { attemptLimit: -1 },
+      { attemptLimit: 2, attemptCount: 3 },
+    ])(
+      'rejects an invalid attempt allowance at the database boundary %#',
+      async (overrides) => {
+        await expect(
+          prisma.outboxEvent.create({ data: eventData(overrides) }),
+        ).rejects.toThrow(/OutboxEvent_attemptLimit_/);
+        const original = await prisma.outboxEvent.create({ data: eventData() });
+        await expect(
+          prisma.outboxEvent.update({
+            where: { id: original.id },
+            data: overrides,
+          }),
+        ).rejects.toThrow(/OutboxEvent_attemptLimit_/);
+        await expect(
+          prisma.outboxEvent.findUnique({ where: { id: original.id } }),
+        ).resolves.toEqual(original);
+      },
+    );
+
+    it.each([
       { attemptCount: 1, delay: 5000 },
       { attemptCount: 4, delay: 40000 },
     ])(
@@ -839,6 +927,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               attemptCount,
+              event.attemptLimit,
               finishedAt,
               tx,
             ),
@@ -868,6 +957,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               attemptCount,
+              event.attemptLimit,
               finishedAt,
               tx,
             ),
@@ -898,6 +988,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               1,
+              event.attemptLimit,
               referenceTime,
               tx,
             ),
@@ -921,6 +1012,7 @@ describe('Automation outbox database constraints', () => {
               mismatch === 'eventId' ? randomUUID() : event.id,
               mismatch === 'leaseToken' ? randomUUID() : event.leaseToken!,
               mismatch === 'attemptCount' ? 2 : 1,
+              event.attemptLimit,
               finishedAt,
               tx,
             ),
@@ -950,6 +1042,7 @@ describe('Automation outbox database constraints', () => {
             event.id,
             randomUUID(),
             1,
+            event.attemptLimit,
             finishedAt,
             tx,
           ),
@@ -969,6 +1062,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               1,
+              event.attemptLimit,
               finishedAt,
               tx,
             ),
@@ -989,6 +1083,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               1,
+              event.attemptLimit,
               finishedAt,
               tx,
             ),
@@ -1008,6 +1103,7 @@ describe('Automation outbox database constraints', () => {
           event.id,
           event.leaseToken!,
           1,
+          event.attemptLimit,
           finishedAt,
           tx,
         ),
@@ -1031,6 +1127,7 @@ describe('Automation outbox database constraints', () => {
             event.id,
             event.leaseToken!,
             1,
+            event.attemptLimit,
             {
               status: 'failed',
               reason: 'network',
@@ -1048,6 +1145,7 @@ describe('Automation outbox database constraints', () => {
             event.id,
             event.leaseToken!,
             1,
+            event.attemptLimit,
             claimed!.leaseExpiresAt!,
             tx,
           ),
@@ -1324,6 +1422,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               attempt.leaseToken,
               event.attemptCount,
+              event.attemptLimit,
               result,
               finishedAt,
               tx,
@@ -1366,6 +1465,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               attempt.leaseToken,
               event.attemptCount,
+              event.attemptLimit,
               failure,
               finishedAt,
               tx,
@@ -1395,6 +1495,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               attempt.leaseToken,
               event.attemptCount,
+              event.attemptLimit,
               failure,
               finishedAt,
               tx,
@@ -1441,6 +1542,74 @@ describe('Automation outbox database constraints', () => {
     }
 
     it.each([
+      { count: 2, limit: 3, retryable: true, expected: OutboxStatus.PENDING },
+      { count: 3, limit: 3, retryable: true, expected: OutboxStatus.FAILED },
+      { count: 5, limit: 6, retryable: true, expected: OutboxStatus.PENDING },
+      { count: 6, limit: 6, retryable: true, expected: OutboxStatus.FAILED },
+      { count: 1, limit: 6, retryable: false, expected: OutboxStatus.FAILED },
+    ])(
+      'records failed attempt $count under limit $limit with retryable=$retryable as $expected',
+      async ({ count, limit, retryable, expected }) => {
+        const event = await prisma.outboxEvent.create({
+          data: eventData({
+            status: OutboxStatus.PROCESSING,
+            attemptCount: count,
+            attemptLimit: limit,
+            leaseToken: randomUUID(),
+            leaseExpiresAt: new Date(finishedAt.getTime() + 30_000),
+          }),
+        });
+        await expect(
+          prisma.$transaction((tx) =>
+            service.tryRecordFailure(
+              event.id,
+              event.leaseToken!,
+              count,
+              limit,
+              { ...failure, retryable },
+              finishedAt,
+              tx,
+            ),
+          ),
+        ).resolves.toBe(true);
+        await expect(
+          prisma.outboxEvent.findUnique({ where: { id: event.id } }),
+        ).resolves.toMatchObject({
+          status: expected,
+          attemptCount: count,
+          attemptLimit: limit,
+          leaseToken: null,
+          leaseExpiresAt: null,
+          lastError: 'network',
+          nextAttemptAt:
+            expected === OutboxStatus.PENDING
+              ? new Date(finishedAt.getTime() + (count === 2 ? 10_000 : 60_000))
+              : finishedAt,
+        });
+      },
+    );
+
+    it('rejects a stale failure-recording allowance without modifying the event', async () => {
+      const event = await processingEvent();
+      await expect(
+        prisma.$transaction((tx) =>
+          service.tryRecordFailure(
+            event.id,
+            event.leaseToken!,
+            event.attemptCount,
+            event.attemptLimit + 1,
+            failure,
+            finishedAt,
+            tx,
+          ),
+        ),
+      ).resolves.toBe(false);
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: event.id } }),
+      ).resolves.toEqual(event);
+    });
+
+    it.each([
       { attemptCount: 1, delay: 5_000 },
       { attemptCount: 2, delay: 10_000 },
       { attemptCount: 3, delay: 20_000 },
@@ -1455,6 +1624,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               attemptCount,
+              event.attemptLimit,
               failure,
               finishedAt,
               tx,
@@ -1485,6 +1655,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               attemptCount,
+              event.attemptLimit,
               failure,
               finishedAt,
               tx,
@@ -1516,6 +1687,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               1,
+              event.attemptLimit,
               result,
               finishedAt,
               tx,
@@ -1545,6 +1717,7 @@ describe('Automation outbox database constraints', () => {
               mismatch === 'eventId' ? randomUUID() : event.id,
               mismatch === 'leaseToken' ? randomUUID() : event.leaseToken!,
               mismatch === 'attemptCount' ? 2 : event.attemptCount,
+              event.attemptLimit,
               failure,
               mismatch === 'expiredLease' ? event.leaseExpiresAt! : finishedAt,
               tx,
@@ -1575,6 +1748,7 @@ describe('Automation outbox database constraints', () => {
             event.id,
             randomUUID(),
             1,
+            event.attemptLimit,
             failure,
             finishedAt,
             tx,
@@ -1595,6 +1769,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               1,
+              event.attemptLimit,
               failure,
               finishedAt,
               tx,
@@ -1618,6 +1793,7 @@ describe('Automation outbox database constraints', () => {
               event.id,
               event.leaseToken!,
               1,
+              event.attemptLimit,
               failure,
               finishedAt,
               tx,
@@ -1670,6 +1846,7 @@ describe('Automation outbox database constraints', () => {
             event.id,
             attempt.leaseToken,
             event.attemptCount,
+            event.attemptLimit,
             { ...failure, retryable },
             finishedAt,
           ),
@@ -1705,6 +1882,7 @@ describe('Automation outbox database constraints', () => {
           event.id,
           attempt.leaseToken,
           event.attemptCount,
+          event.attemptLimit,
           failure,
           event.leaseExpiresAt!,
         ),
@@ -1725,6 +1903,7 @@ describe('Automation outbox database constraints', () => {
           event.id,
           attempt.leaseToken,
           event.attemptCount,
+          event.attemptLimit,
           failure,
           finishedAt,
         ),
@@ -1742,6 +1921,7 @@ describe('Automation outbox database constraints', () => {
             event.id,
             attempt.leaseToken,
             event.attemptCount,
+            event.attemptLimit,
             failure,
             finishedAt,
           ),
@@ -2231,6 +2411,73 @@ describe('Automation outbox database constraints', () => {
   describe('Conditional event ownership', () => {
     const service = new OutboxService();
 
+    it.each([3, 5, 6])(
+      'does not claim a due event at its limit of %s',
+      async (limit) => {
+        const event = await prisma.outboxEvent.create({
+          data: eventData({
+            nextAttemptAt: startedAt,
+            attemptCount: limit,
+            attemptLimit: limit,
+          }),
+        });
+        await expect(
+          prisma.$transaction((tx) =>
+            service.tryClaimEvent(event, startedAt, tx),
+          ),
+        ).resolves.toBeNull();
+        await expect(
+          prisma.outboxEvent.findUnique({ where: { id: event.id } }),
+        ).resolves.toEqual(event);
+        await expect(
+          prisma.outboxDeliveryAttempt.count({ where: { eventId: event.id } }),
+        ).resolves.toBe(0);
+      },
+    );
+
+    it('starts the final authorised attempt without resetting the count', async () => {
+      const event = await prisma.outboxEvent.create({
+        data: eventData({
+          nextAttemptAt: startedAt,
+          attemptCount: 5,
+          attemptLimit: 6,
+        }),
+      });
+      const claimed = await prisma.$transaction((tx) =>
+        service.tryClaimEvent(event, startedAt, tx),
+      );
+      expect(claimed).toMatchObject({
+        status: OutboxStatus.PROCESSING,
+        attemptCount: 6,
+        attemptLimit: 6,
+      });
+      await expect(
+        prisma.outboxDeliveryAttempt.findMany({ where: { eventId: event.id } }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          attemptNumber: 6,
+          leaseToken: claimed!.leaseToken,
+        }),
+      ]);
+    });
+
+    it('rejects a candidate with a stale allowance without creating an attempt', async () => {
+      const event = await prisma.outboxEvent.create({
+        data: eventData({ nextAttemptAt: startedAt }),
+      });
+      await expect(
+        prisma.$transaction((tx) =>
+          service.tryClaimEvent({ ...event, attemptLimit: 6 }, startedAt, tx),
+        ),
+      ).resolves.toBeNull();
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: event.id } }),
+      ).resolves.toEqual(event);
+      await expect(
+        prisma.outboxDeliveryAttempt.count({ where: { eventId: event.id } }),
+      ).resolves.toBe(0);
+    });
+
     it('acquires a due event and records the same lease and attempt number atomically', async () => {
       const event = await prisma.outboxEvent.create({
         data: eventData({ nextAttemptAt: startedAt }),
@@ -2312,7 +2559,7 @@ describe('Automation outbox database constraints', () => {
       await expect(
         prisma.$transaction((tx) =>
           service.tryClaimEvent(
-            { id: randomUUID(), attemptCount: 0 },
+            { id: randomUUID(), attemptCount: 0, attemptLimit: 5 },
             startedAt,
             tx,
           ),
@@ -2327,7 +2574,7 @@ describe('Automation outbox database constraints', () => {
       await expect(
         prisma.$transaction((tx) =>
           service.tryClaimEvent(
-            { id: event.id, attemptCount: 0 },
+            { id: event.id, attemptCount: 0, attemptLimit: event.attemptLimit },
             startedAt,
             tx,
           ),
@@ -2527,6 +2774,50 @@ describe('Automation outbox database constraints', () => {
 
   describe('Due pending-event selection', () => {
     const service = new OutboxService();
+
+    it.each([3, 5, 6])(
+      'excludes exhausted pending events at their limit of %s',
+      async (limit) => {
+        await prisma.outboxEvent.create({
+          data: eventData({
+            nextAttemptAt: startedAt,
+            attemptCount: limit,
+            attemptLimit: limit,
+          }),
+        });
+        await expect(
+          service.findNextPendingEvent(startedAt, prisma),
+        ).resolves.toBeNull();
+      },
+    );
+
+    it('skips earlier exhausted work and selects an event with one attempt remaining', async () => {
+      const exhausted = await prisma.outboxEvent.create({
+        data: eventData({
+          nextAttemptAt: new Date(startedAt.getTime() - 1000),
+          attemptCount: 5,
+          attemptLimit: 5,
+        }),
+      });
+      const eligible = await prisma.outboxEvent.create({
+        data: eventData({
+          nextAttemptAt: startedAt,
+          attemptCount: 5,
+          attemptLimit: 6,
+        }),
+      });
+      await expect(
+        service.findNextPendingEvent(startedAt, prisma),
+      ).resolves.toEqual(eligible);
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: exhausted.id } }),
+      ).resolves.toEqual(exhausted);
+      await expect(
+        prisma.outboxDeliveryAttempt.count({
+          where: { eventId: { in: [exhausted.id, eligible.id] } },
+        }),
+      ).resolves.toBe(0);
+    });
 
     it('returns null when no events are due', async () => {
       await expect(

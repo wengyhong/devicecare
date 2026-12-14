@@ -40,6 +40,7 @@ describe('Conditional outbox claim failure handling', () => {
         {
           id: '11111111-1111-4111-8111-111111111111',
           attemptCount: 0,
+          attemptLimit: 5,
         },
         new Date('2026-12-10T04:00:00Z'),
         tx,
@@ -49,6 +50,29 @@ describe('Conditional outbox claim failure handling', () => {
   });
 });
 
+describe('Exhausted event ownership', () => {
+  it.each([5, 6])(
+    'rejects count %s at or above the limit without database writes',
+    async (attemptCount) => {
+      const updateMany = jest.fn();
+      const create = jest.fn();
+      const tx = {
+        outboxEvent: { updateMany },
+        outboxDeliveryAttempt: { create },
+      } as unknown as Prisma.TransactionClient;
+      await expect(
+        new OutboxService().tryClaimEvent(
+          { id: 'fictional-event', attemptCount, attemptLimit: 5 },
+          new Date(),
+          tx,
+        ),
+      ).resolves.toBeNull();
+      expect(updateMany).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('Due outbox event selection failure handling', () => {
   it('propagates query failure instead of reporting that there is no pending work', async () => {
     const failure = new Error('Fictional pending-event query failure');
@@ -56,7 +80,10 @@ describe('Due outbox event selection failure handling', () => {
       .fn<(query: unknown) => Promise<never>>()
       .mockRejectedValue(failure);
     const tx = {
-      outboxEvent: { findFirst },
+      outboxEvent: {
+        findFirst,
+        fields: { attemptLimit: 'fictional-column-reference' },
+      },
     } as unknown as Prisma.TransactionClient;
     await expect(
       new OutboxService().findNextPendingEvent(
@@ -122,6 +149,7 @@ describe('Delivery failure recording database failure handling', () => {
         '11111111-1111-4111-8111-111111111111',
         '22222222-2222-4222-8222-222222222222',
         1,
+        5,
         {
           status: 'failed',
           httpStatus: null,
@@ -193,6 +221,7 @@ describe('Expired event recovery database failure handling', () => {
         '11111111-1111-4111-8111-111111111111',
         '22222222-2222-4222-8222-222222222222',
         1,
+        5,
         new Date('2026-12-11T04:00:00Z'),
         tx,
       ),

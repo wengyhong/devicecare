@@ -73,6 +73,7 @@ export class OutboxDispatcherService {
     eventId: string,
     leaseToken: string,
     attemptCount: number,
+    attemptLimit: number,
     failure: Extract<N8nDeliveryResult, { status: 'failed' }>,
     referenceTime: Date,
   ): Promise<boolean> {
@@ -82,6 +83,7 @@ export class OutboxDispatcherService {
           eventId,
           leaseToken,
           attemptCount,
+          attemptLimit,
           failure,
           referenceTime,
           tx,
@@ -123,6 +125,7 @@ export class OutboxDispatcherService {
           candidate.id,
           leaseToken,
           candidate.attemptCount,
+          candidate.attemptLimit,
           referenceTime,
           tx,
         );
@@ -175,6 +178,7 @@ export class OutboxDispatcherService {
         eventId,
         leaseToken,
         nextEvent.attemptCount,
+        nextEvent.attemptLimit,
         failure,
         new Date(),
       );
@@ -201,6 +205,7 @@ export class OutboxDispatcherService {
           eventId,
           leaseToken,
           nextEvent.attemptCount,
+          nextEvent.attemptLimit,
           result,
           new Date(),
         );

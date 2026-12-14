@@ -417,7 +417,9 @@ The full **1,017 mocked-service browser tests** and **1,940 backend Jest tests a
 
 Claim submission now saves a durable outbox event atomically with the claim and initial history. A backend worker sends events to local n8n 3.5.6, validates the callback confirmation, and records delivery attempts with bounded retries and expired-lease recovery. The receiver creates one development notification preview per event ID. Local authentication rejection, repeated processing, automatic delivery, and recovery after an n8n outage were verified; no customer messages are sent.
 
-The backend regression suite passed **2,335 tests across 118 suites**, and the full isolated PostgreSQL suite passed **697 tests across 14 suites**. See [the automation permission baseline and checkpoint evidence](docs/permissions.md#automation-permissions) for delivery semantics and verification limits. Admin inbox and failed-event views, authorised manual retry, overdue follow-ups, workflow exports, and deployed automation verification remain outstanding.
+At the **11 December** checkpoint, the backend regression suite passed **2,335 tests across 118 suites**, and the full isolated PostgreSQL suite passed **697 tests across 14 suites**. These are historical full-suite results, not a full-suite verification of subsequent changes. See [the automation permission baseline](docs/permissions.md#automation-permissions) for delivery semantics.
+
+The **14 December** [admin automation checkpoint](docs/automation.md) adds a filtered, paginated admin event list, recent delivery-attempt history, and audited manual retry. A live retry granted attempt six after five failures, delivered successfully, and preserved the requesting admin and previous/new limits in its audit record. Targeted automated checks are recorded in that checkpoint. Admin notification-inbox reads, overdue follow-ups, workflow exports, and deployed automation verification remain outstanding.
 
 ## Planned work and limitations
 

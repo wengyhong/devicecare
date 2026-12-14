@@ -47,9 +47,28 @@ describe('Admin event-list HTTP boundary through AppModule', () => {
     jest.fn<(query: unknown) => Promise<typeof profile | null>>();
   const findMany = jest.fn<(query: unknown) => Promise<(typeof event)[]>>();
   const count = jest.fn<(query: unknown) => Promise<number>>();
+  const attempt = {
+    id: '66666666-6666-4666-8666-666666666666',
+    attemptNumber: 5,
+    status: 'FAILED',
+    startedAt: new Date('2026-12-14T12:00:00+08:00'),
+    finishedAt: new Date('2026-12-14T12:00:01+08:00') as Date | null,
+    httpStatus: 503 as number | null,
+    error: 'http_error' as string | null,
+    leaseToken: 'fictional-private-lease',
+    eventId: event.id,
+  };
+  const attemptEvent = { id: event.id, attemptCount: 5, attempts: [attempt] };
+  const findAttemptEvent =
+    jest.fn<(query: unknown) => Promise<typeof attemptEvent | null>>();
+  const attemptTx = { outboxEvent: { findUnique: findAttemptEvent } };
   const transaction =
     jest.fn<
-      (queries: Promise<unknown>[], options: unknown) => Promise<unknown[]>
+      (
+        queries:
+          Promise<unknown>[] | ((tx: typeof attemptTx) => Promise<unknown>),
+        options: unknown,
+      ) => Promise<unknown>
     >();
   let app: INestApplication | undefined;
 
@@ -67,9 +86,14 @@ describe('Admin event-list HTTP boundary through AppModule', () => {
     findUnique.mockReset().mockResolvedValue(profile);
     findMany.mockReset().mockResolvedValue([event]);
     count.mockReset().mockResolvedValue(1);
+    findAttemptEvent.mockReset().mockResolvedValue(attemptEvent);
     transaction
       .mockReset()
-      .mockImplementation((queries) => Promise.all(queries));
+      .mockImplementation((queries) =>
+        typeof queries === 'function'
+          ? queries(attemptTx)
+          : Promise.all(queries),
+      );
     const module = await Test.createTestingModule({
       imports: [
         AppModule.register(
@@ -104,7 +128,119 @@ describe('Admin event-list HTTP boundary through AppModule', () => {
     expect(findMany).not.toHaveBeenCalled();
     expect(count).not.toHaveBeenCalled();
     expect(transaction).not.toHaveBeenCalled();
+    expect(findAttemptEvent).not.toHaveBeenCalled();
   }
+
+  function attempts(id = event.id) {
+    return request(app!.getHttpServer()).get(
+      `/api/automation/events/${id}/attempts`,
+    );
+  }
+
+  it('authenticates attempt requests before UUID validation', async () => {
+    await attempts('invalid').expect(401);
+    expectNoEventReads();
+  });
+
+  it('rejects an invalid attempt event UUID before database reads', async () => {
+    await attempts('invalid')
+      .set('Authorization', 'Bearer fictional-staff-token')
+      .expect(400);
+    expectNoEventReads();
+  });
+
+  it.each([
+    StaffRole.STORE_STAFF,
+    StaffRole.WAREHOUSE_STAFF,
+    StaffRole.SUPPORT_STAFF,
+  ])('denies attempt history to %s before event reads', async (role) => {
+    findUnique.mockResolvedValue({ ...profile, role });
+    await attempts()
+      .set('Authorization', 'Bearer fictional-staff-token')
+      .expect(403);
+    expectNoEventReads();
+  });
+
+  it('returns attempt metadata with UTC dates and no internal lease fields', async () => {
+    const response = await attempts()
+      .set('Authorization', 'Bearer fictional-staff-token')
+      .expect(200);
+    expect(response.body).toEqual({
+      eventId: event.id,
+      total: 5,
+      items: [
+        {
+          id: attempt.id,
+          attemptNumber: 5,
+          status: 'FAILED',
+          startedAt: '2026-12-14T04:00:00.000Z',
+          finishedAt: '2026-12-14T04:00:01.000Z',
+          httpStatus: 503,
+          error: 'http_error',
+        },
+      ],
+    });
+    expect(findAttemptEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: event.id } }),
+    );
+  });
+
+  it('preserves nullable fields for an active attempt', async () => {
+    findAttemptEvent.mockResolvedValue({
+      ...attemptEvent,
+      attempts: [
+        {
+          ...attempt,
+          status: 'STARTED',
+          finishedAt: null,
+          httpStatus: null,
+          error: null,
+        },
+      ],
+    });
+    const response = await attempts()
+      .set('Authorization', 'Bearer fictional-staff-token')
+      .expect(200);
+    expect(response.body.items[0]).toMatchObject({
+      status: 'STARTED',
+      finishedAt: null,
+      httpStatus: null,
+      error: null,
+    });
+  });
+
+  it('returns an empty attempt list for an event that has never been attempted', async () => {
+    findAttemptEvent.mockResolvedValue({
+      ...attemptEvent,
+      attemptCount: 0,
+      attempts: [],
+    });
+    const response = await attempts()
+      .set('Authorization', 'Bearer fictional-staff-token')
+      .expect(200);
+    expect(response.body).toEqual({ eventId: event.id, total: 0, items: [] });
+  });
+
+  it('returns 404 for a missing automation event', async () => {
+    findAttemptEvent.mockResolvedValue(null);
+    const response = await attempts()
+      .set('Authorization', 'Bearer fictional-staff-token')
+      .expect(404);
+    expect(response.body.message).toBe('Automation event not found');
+  });
+
+  it('hides database details when reading attempts fails', async () => {
+    findAttemptEvent.mockRejectedValue(
+      new Error('Fictional private database details'),
+    );
+    const response = await attempts()
+      .set('Authorization', 'Bearer fictional-staff-token')
+      .expect(500);
+    expect(response.body).toEqual({
+      statusCode: 500,
+      message: 'Internal server error',
+    });
+  });
 
   it('authenticates before validating query parameters', async () => {
     await list().query({ page: 'invalid' }).expect(401);
@@ -309,6 +445,20 @@ describe('Admin event-list HTTP boundary through AppModule', () => {
 });
 
 describe('Admin event-list defensive controller check', () => {
+  it('rejects attempt requests without verified staff before calling the service', async () => {
+    const findEventAttempts =
+      jest.fn<AutomationAdminService['findEventAttempts']>();
+    const controller = new AutomationAdminController({
+      findEventAttempts,
+    } as unknown as AutomationAdminService);
+    await expect(
+      controller.findEventAttempts(
+        '11111111-1111-4111-8111-111111111111',
+        {} as StaffRequest,
+      ),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(findEventAttempts).not.toHaveBeenCalled();
+  });
   it('rejects an absent verified staff context before calling the service', async () => {
     const listEvents = jest.fn<AutomationAdminService['listEvents']>();
     const controller = new AutomationAdminController({

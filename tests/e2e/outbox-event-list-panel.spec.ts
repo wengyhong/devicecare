@@ -406,13 +406,18 @@ test('forwards claim selection without submitting the surrounding form', async (
   await expect(page.getByLabel('Submission count')).toHaveText('0');
 });
 
-test('supports a read-only table when claim selection is omitted', async ({
+test('keeps claim IDs as plain text when claim selection is omitted', async ({
   page,
 }) => {
   await page.goto('/?plain');
   const table = panel(page).getByRole('table');
   await expect(table).toBeVisible();
-  await expect(table.getByRole('button')).toHaveCount(0);
+  await expect(
+    table.getByRole('button', { name: item.claimId, exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    table.getByRole('button', { name: item.id, exact: true }),
+  ).toBeVisible();
   await expect(table.getByText(item.claimId, { exact: true })).toBeVisible();
 });
 

@@ -22,6 +22,7 @@ describe('Outbox dispatcher expired lease recovery', () => {
     createdAt: referenceTime,
     updatedAt: referenceTime,
     attemptCount: 2,
+    attemptLimit: 5,
     nextAttemptAt: referenceTime,
     leaseToken: '33333333-3333-4333-8333-333333333333',
     leaseExpiresAt: referenceTime,
@@ -66,6 +67,7 @@ describe('Outbox dispatcher expired lease recovery', () => {
       candidate.id,
       candidate.leaseToken,
       candidate.attemptCount,
+      candidate.attemptLimit,
       referenceTime,
       tx,
     );
@@ -186,12 +188,13 @@ describe('Outbox dispatcher failure transaction', () => {
 
   it('records both failure updates in order in one ReadCommitted transaction', async () => {
     await expect(
-      service.failDelivery(eventId, leaseToken, 3, failure, referenceTime),
+      service.failDelivery(eventId, leaseToken, 3, 5, failure, referenceTime),
     ).resolves.toBe(true);
     expect(tryRecordFailure).toHaveBeenCalledWith(
       eventId,
       leaseToken,
       3,
+      5,
       failure,
       referenceTime,
       tx,
@@ -215,7 +218,7 @@ describe('Outbox dispatcher failure transaction', () => {
   it('does not finish an attempt after ownership is lost', async () => {
     tryRecordFailure.mockResolvedValue(false);
     await expect(
-      service.failDelivery(eventId, leaseToken, 3, failure, referenceTime),
+      service.failDelivery(eventId, leaseToken, 3, 5, failure, referenceTime),
     ).resolves.toBe(false);
     expect(finishFailedAttempt).not.toHaveBeenCalled();
   });
@@ -224,7 +227,7 @@ describe('Outbox dispatcher failure transaction', () => {
     const error = new Error('Fictional failure event update error');
     tryRecordFailure.mockRejectedValue(error);
     await expect(
-      service.failDelivery(eventId, leaseToken, 3, failure, referenceTime),
+      service.failDelivery(eventId, leaseToken, 3, 5, failure, referenceTime),
     ).rejects.toBe(error);
     expect(finishFailedAttempt).not.toHaveBeenCalled();
   });
@@ -233,7 +236,7 @@ describe('Outbox dispatcher failure transaction', () => {
     const error = new Error('Fictional failure attempt update error');
     finishFailedAttempt.mockRejectedValue(error);
     await expect(
-      service.failDelivery(eventId, leaseToken, 3, failure, referenceTime),
+      service.failDelivery(eventId, leaseToken, 3, 5, failure, referenceTime),
     ).rejects.toBe(error);
   });
 
@@ -241,7 +244,7 @@ describe('Outbox dispatcher failure transaction', () => {
     const error = new Error('Fictional failure transaction start error');
     transaction.mockRejectedValue(error);
     await expect(
-      service.failDelivery(eventId, leaseToken, 3, failure, referenceTime),
+      service.failDelivery(eventId, leaseToken, 3, 5, failure, referenceTime),
     ).rejects.toBe(error);
     expect(tryRecordFailure).not.toHaveBeenCalled();
     expect(finishFailedAttempt).not.toHaveBeenCalled();
@@ -254,7 +257,7 @@ describe('Outbox dispatcher failure transaction', () => {
       throw error;
     });
     await expect(
-      service.failDelivery(eventId, leaseToken, 3, failure, referenceTime),
+      service.failDelivery(eventId, leaseToken, 3, 5, failure, referenceTime),
     ).rejects.toBe(error);
   });
 });
@@ -373,6 +376,7 @@ describe('Outbox dispatcher claim transaction', () => {
     createdAt: referenceTime,
     updatedAt: referenceTime,
     attemptCount: 0,
+    attemptLimit: 5,
     nextAttemptAt: referenceTime,
     leaseToken: null,
     leaseExpiresAt: null,

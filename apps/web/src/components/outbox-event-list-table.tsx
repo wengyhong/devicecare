@@ -1,9 +1,13 @@
 import type { OutboxEventSummary } from '@/automation/outbox-event-list';
 import { Button } from './ui/button';
+import { RetryOutboxEventButton } from './retry-outbox-event-button';
 
 type Props = {
   items: OutboxEventSummary[];
   onSelectClaim?: (claimId: string) => void;
+  onSelectEvent?: (eventId: string) => void;
+  accessToken?: string;
+  onRequeued?: () => void;
 };
 
 const statusLabels: Record<OutboxEventSummary['status'], string> = {
@@ -13,7 +17,13 @@ const statusLabels: Record<OutboxEventSummary['status'], string> = {
   FAILED: 'Failed',
 };
 
-export function OutboxEventListTable({ items, onSelectClaim }: Props) {
+export function OutboxEventListTable({
+  items,
+  onSelectClaim,
+  onSelectEvent,
+  accessToken,
+  onRequeued,
+}: Props) {
   const cellClassName =
     'border-b border-slate-200 px-3 py-3 text-left align-top';
 
@@ -34,6 +44,7 @@ export function OutboxEventListTable({ items, onSelectClaim }: Props) {
               'Latest error',
               'Created',
               'Next attempt',
+              'Actions',
             ].map((heading) => (
               <th key={heading} scope="col" className={cellClassName}>
                 {heading}
@@ -44,7 +55,19 @@ export function OutboxEventListTable({ items, onSelectClaim }: Props) {
         <tbody>
           {items.map((event) => (
             <tr key={event.id}>
-              <td className={`${cellClassName} break-all`}>{event.id}</td>
+              <td className={`${cellClassName} break-all`}>
+                {onSelectEvent ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => onSelectEvent(event.id)}
+                  >
+                    {event.id}
+                  </Button>
+                ) : (
+                  event.id
+                )}
+              </td>
               <td className={`${cellClassName} break-all`}>
                 {onSelectClaim ? (
                   <Button
@@ -74,6 +97,18 @@ export function OutboxEventListTable({ items, onSelectClaim }: Props) {
                   <time dateTime={event.nextAttemptAt}>
                     {new Date(event.nextAttemptAt).toLocaleString()}
                   </time>
+                ) : (
+                  '—'
+                )}
+              </td>
+              <td className={cellClassName}>
+                {event.status === 'FAILED' && accessToken ? (
+                  <RetryOutboxEventButton
+                    accessToken={accessToken}
+                    eventId={event.id}
+                    expectedAttemptCount={event.attemptCount}
+                    onRequeued={onRequeued}
+                  ></RetryOutboxEventButton>
                 ) : (
                   '—'
                 )}

@@ -76,7 +76,7 @@ Admins manage assessment assignment but cannot act as warehouse assessors under 
 
 ## Automation permissions
 
-Milestone 7 permission baseline, agreed on **10 December 2026**, with an implementation checkpoint on **11 December 2026**. Claim submission enqueues its event in the same transaction as the claim and initial history. The authenticated callback, idempotent preview processing, delivery worker, bounded retries, and expired-lease recovery are implemented. Admin development-inbox reads, failed-event reads, and manual retry remain planned boundaries.
+Milestone 7 permission baseline, agreed on **10 December 2026**, with implementation checkpoints on **11 and 14 December 2026**. Claim submission enqueues its event in the same transaction as the claim and initial history. The authenticated callback, idempotent preview processing, delivery worker, bounded retries, expired-lease recovery, admin event list, recent delivery-attempt reads, and audited manual retry are implemented. Admin development-inbox reads remain planned.
 
 | Operation                                        | Allowed caller                                                                                               |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -93,7 +93,19 @@ Milestone 7 permission baseline, agreed on **10 December 2026**, with an impleme
 - Notification previews do not send customer messages. A `processed` confirmation means the preview record was persisted or already existed. The worker marks an event `DELIVERED` only after accepting the matching confirmation and atomically completing its active delivery attempt. This confirms a development preview, not customer-message delivery.
 - The worker starts when outgoing delivery is configured. Configuration requires separate outgoing and callback credentials. Each cycle recovers at most one expired lease and dispatches at most one pending event; cycles do not overlap within a worker. HTTP delivery runs outside database transactions. Conditional updates check lease ownership, expiry, and, where used for retry decisions, the attempt count. A stale worker cannot overwrite a newer lease.
 - Automatic delivery allows five total attempts, including the first attempt. Retryable failures use delays of 5, 10, 20, and 40 seconds; timing also includes HTTP duration and polling. Non-retryable failures or an exhausted attempt budget leave the event `FAILED`. An expired lease records an unknown outcome as `LEASE_EXPIRED`, then reschedules or fails the event under the same attempt budget. Event IDs remain stable across retries, and attempt numbers are never reset. This design controls duplicates; it does not promise exactly-once external delivery.
-- Planned inbox reads and manual retries must enforce active admin access in NestJS on every request. Frontend visibility is only a convenience. Internal worker access does not grant a browser a way to enqueue arbitrary events, claim work, or write attempt history.
+- Event reads and manual retries enforce active admin access in NestJS on every request; planned inbox reads must use the same boundary. Frontend visibility is only a convenience. Internal worker access does not grant a browser a way to enqueue arbitrary events, claim work, or write attempt history.
+
+### Manual retry policy
+
+Agreed and implemented on **14 December 2026**. Local delivery after manual retry and its saved audit record were verified. See [the admin automation checkpoint](automation.md) for implementation details, evidence, and remaining limits.
+
+- Only an authenticated, active admin, resolved on the server, may request a manual retry. Only an event currently in `FAILED` is eligible.
+- Each accepted request authorises one additional delivery attempt. Persist that allowance so the worker can enforce it, including when an event failed before exhausting its initial automatic attempt budget. Manual retry does not start another automatic retry cycle.
+- Preserve the event ID, deduplication key, lifetime attempt count, and all previous delivery attempts. Attempt numbers continue increasing; never reset the counter.
+- Record the requesting staff identity and request time using server-verified identity and server time. Save the audit record, additional allowance, and requeue operation in one transaction.
+- Requeue the event for the existing worker. The manual-retry HTTP endpoint does not contact n8n directly or mark delivery successful.
+- Use a conditional update against the failed state and expected lifetime attempt count so concurrent or repeated requests for the same failed state cannot grant multiple additional attempts. A later failure requires a fresh request against its new attempt count.
+- If the additional attempt fails or its lease expires, return the event to `FAILED` without an automatic retry. A valid matching success confirmation completes the event under the existing delivery rules.
 
 ### Automation checkpoint evidence
 
@@ -104,7 +116,7 @@ The local workflow uses n8n **3.5.6** and the sequence **Webhook → HTTP Reques
 - During an n8n outage, a new claim remained `SUBMITTED` with its initial history and durable outbox event. One event exhausted five attempts and remained `FAILED` with no preview. A second event recovered after n8n restarted: attempts one through three failed, attempt four succeeded with HTTP **200**, and PostgreSQL confirmed a cleared lease and exactly one preview.
 - The backend regression suite passed **2,335 tests across 118 suites** at this checkpoint. The full isolated PostgreSQL suite passed **697 tests across 14 suites**, including **246 outbox tests**. Worker tests cover delayed startup, disabled configuration, repeated cycles, no overlap, controlled error logging, retrying cycles after errors, and shutdown that waits for active work before database disconnection. Repository lint and formatting, the API build, and Docker Compose configuration checks also passed before the checkpoint commit.
 
-This is a partial Milestone 7 checkpoint. Admin inbox and failed-event views, authorised manual retry, overdue assessment follow-ups, importable workflow exports without secrets, and deployed automation verification remain outstanding. All delivery evidence above is for a local development notification preview; no customer messages were sent.
+This records the **11 December** partial checkpoint. The [14 December checkpoint](automation.md) adds the admin event list, attempt history, and authorised manual retry. Admin inbox reads, overdue assessment follow-ups, importable workflow exports without secrets, and deployed automation verification remain outstanding. All delivery evidence is for a local development notification preview; no customer messages were sent.
 
 ## Identity and server-owned authority
 

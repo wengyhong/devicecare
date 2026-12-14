@@ -31,8 +31,9 @@ test('renders accessible headers, readable statuses, counts, and error fallbacks
     'Latest error',
     'Created',
     'Next attempt',
+    'Actions',
   ]);
-  await expect(table.locator('th[scope="col"]')).toHaveCount(8);
+  await expect(table.locator('th[scope="col"]')).toHaveCount(9);
   const rows = table.locator('tbody tr');
   await expect(rows).toHaveCount(4);
   await expect(rows.locator('td:nth-child(4)')).toHaveText([

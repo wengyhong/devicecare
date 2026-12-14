@@ -4,6 +4,7 @@ import type { GetOutboxEventsQuery } from '@/automation/get-outbox-events';
 import { outboxStatusSchema } from '@/automation/outbox-event-list';
 import { useOutboxEvents } from '@/hooks/use-outbox-events';
 import { OutboxEventListTable } from './outbox-event-list-table';
+import { OutboxEventAttemptsPanel } from './outbox-event-attempts-panel';
 import { Button } from './ui/button';
 
 type Props = {
@@ -13,12 +14,14 @@ type Props = {
 
 export function OutboxEventListPanel({ accessToken, onSelectClaim }: Props) {
   const statusFilterId = useId();
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [query, setQuery] = useState<GetOutboxEventsQuery>({
     page: 1,
     pageSize: 20,
     status: 'FAILED',
   });
   const [refreshKey, setRefreshKey] = useState(0);
+  const [requeued, setRequeued] = useState(false);
   const result = useOutboxEvents(accessToken, query, refreshKey);
   let content: ReactNode;
 
@@ -56,8 +59,15 @@ export function OutboxEventListPanel({ accessToken, onSelectClaim }: Props) {
             <p role="status">No automation events found.</p>
           ) : (
             <OutboxEventListTable
+              key={refreshKey}
               items={result.data.items}
+              accessToken={accessToken}
+              onRequeued={() => {
+                setRequeued(true);
+                setRefreshKey((current) => current + 1);
+              }}
               onSelectClaim={onSelectClaim}
+              onSelectEvent={setSelectedEventId}
             />
           )}
         </>
@@ -106,6 +116,11 @@ export function OutboxEventListPanel({ accessToken, onSelectClaim }: Props) {
         </select>
       </div>
       {content}
+      {requeued && (
+        <p role="status" aria-label="Retry confirmation">
+          Event requeued. Delivery will be attempted by the worker.
+        </p>
+      )}
       {result.status === 'ready' && (
         <p role="status" aria-label="Automation event page">
           Page {result.data.page} · {result.data.total} matching events
@@ -140,6 +155,15 @@ export function OutboxEventListPanel({ accessToken, onSelectClaim }: Props) {
           Next
         </Button>
       </nav>
+      {selectedEventId && (
+        <OutboxEventAttemptsPanel
+          key={selectedEventId}
+          eventId={selectedEventId}
+          accessToken={accessToken}
+          refreshKey={refreshKey}
+          onClose={() => setSelectedEventId(null)}
+        />
+      )}
     </section>
   );
 }

@@ -31,6 +31,7 @@ describe('Dispatch one outbox event', () => {
     createdAt: startedAt,
     updatedAt: startedAt,
     attemptCount: 2,
+    attemptLimit: 6,
     nextAttemptAt: startedAt,
     leaseToken: '44444444-4444-4444-8444-444444444444',
     leaseExpiresAt: new Date(startedAt.getTime() + 30_000),
@@ -166,6 +167,7 @@ describe('Dispatch one outbox event', () => {
         claimed.id,
         claimed.leaseToken,
         claimed.attemptCount,
+        claimed.attemptLimit,
         result,
         completedAt,
       );
@@ -208,6 +210,7 @@ describe('Dispatch one outbox event', () => {
       claimed.id,
       claimed.leaseToken,
       claimed.attemptCount,
+      claimed.attemptLimit,
       {
         status: 'failed',
         reason: 'invalid_event',

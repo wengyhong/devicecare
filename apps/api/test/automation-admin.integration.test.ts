@@ -128,6 +128,9 @@ describe('Admin event list with PostgreSQL', () => {
 
   afterEach(async () => {
     // Remove only records owned by this test's two claims.
+    await prisma.outboxRetryRequest.deleteMany({
+      where: { event: { claimId: { in: claimIds } } },
+    });
     await prisma.notificationPreview.deleteMany({
       where: { event: { claimId: { in: claimIds } } },
     });
@@ -150,11 +153,353 @@ describe('Admin event list with PostgreSQL', () => {
     await prisma?.$disconnect();
   });
 
+  describe('Manual retry transaction', () => {
+    it.each([2, 5, 6])(
+      'requeues failed attempt %s with exactly one additional allowance and an audit record',
+      async (attemptCount) => {
+        const eventId = expectedFailedIds[0];
+        const previousAttemptLimit = Math.max(5, attemptCount);
+        const original = await prisma.outboxEvent.update({
+          where: { id: eventId },
+          data: { attemptCount, attemptLimit: previousAttemptLimit },
+        });
+        const before = new Date();
+        await expect(
+          service.retryEvent(
+            eventId,
+            { expectedAttemptCount: attemptCount },
+            admin,
+          ),
+        ).resolves.toEqual({
+          eventId,
+          status: OutboxStatus.PENDING,
+          attemptCount,
+          attemptLimit: attemptCount + 1,
+        });
+        const after = new Date();
+        const updated = await prisma.outboxEvent.findUniqueOrThrow({
+          where: { id: eventId },
+        });
+        expect(updated).toMatchObject({
+          status: OutboxStatus.PENDING,
+          attemptCount,
+          attemptLimit: attemptCount + 1,
+          deduplicationKey: original.deduplicationKey,
+          payload: original.payload,
+          lastError: original.lastError,
+        });
+        expect(updated.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(
+          before.getTime(),
+        );
+        expect(updated.nextAttemptAt.getTime()).toBeLessThanOrEqual(
+          after.getTime(),
+        );
+        const records = await prisma.outboxRetryRequest.findMany({
+          where: { eventId },
+        });
+        expect(records).toEqual([
+          expect.objectContaining({
+            eventId,
+            requestedById: admin.staffId,
+            attemptCount,
+            previousAttemptLimit,
+            grantedAttemptLimit: attemptCount + 1,
+            createdAt: expect.any(Date),
+          }),
+        ]);
+        await expect(
+          prisma.outboxDeliveryAttempt.count({ where: { eventId } }),
+        ).resolves.toBe(0);
+      },
+    );
+
+    it('returns 404 for a missing event without creating an audit record', async () => {
+      const eventId = randomUUID();
+      await expect(
+        service.retryEvent(eventId, { expectedAttemptCount: 5 }, admin),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(
+        prisma.outboxRetryRequest.count({
+          where: { requestedById: admin.staffId },
+        }),
+      ).resolves.toBe(0);
+    });
+
+    it.each([
+      OutboxStatus.PENDING,
+      OutboxStatus.PROCESSING,
+      OutboxStatus.DELIVERED,
+    ])('rejects %s even when the expected count matches', async (status) => {
+      const original = await prisma.outboxEvent.findFirstOrThrow({
+        where: { claimId: { in: claimIds }, status },
+      });
+      await expect(
+        service.retryEvent(
+          original.id,
+          { expectedAttemptCount: original.attemptCount },
+          admin,
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: original.id } }),
+      ).resolves.toEqual(original);
+      await expect(
+        prisma.outboxRetryRequest.count({ where: { eventId: original.id } }),
+      ).resolves.toBe(0);
+    });
+
+    it('rejects a stale expected count even when the event is failed', async () => {
+      const eventId = expectedFailedIds[0];
+      const original = await prisma.outboxEvent.findUniqueOrThrow({
+        where: { id: eventId },
+      });
+      await expect(
+        service.retryEvent(eventId, { expectedAttemptCount: 4 }, admin),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: eventId } }),
+      ).resolves.toEqual(original);
+      await expect(
+        prisma.outboxRetryRequest.count({ where: { eventId } }),
+      ).resolves.toBe(0);
+    });
+
+    it('allows only one concurrent retry and rejects repeating the accepted request', async () => {
+      const eventId = expectedFailedIds[0];
+      const outcomes = await Promise.allSettled([
+        service.retryEvent(eventId, { expectedAttemptCount: 5 }, admin),
+        service.retryEvent(eventId, { expectedAttemptCount: 5 }, admin),
+      ]);
+      expect(
+        outcomes.filter((outcome) => outcome.status === 'fulfilled'),
+      ).toHaveLength(1);
+      expect(
+        outcomes.filter((outcome) => outcome.status === 'rejected'),
+      ).toEqual([
+        expect.objectContaining({
+          reason: expect.objectContaining({ status: 409 }),
+        }),
+      ]);
+      await expect(
+        service.retryEvent(eventId, { expectedAttemptCount: 5 }, admin),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        prisma.outboxRetryRequest.count({ where: { eventId } }),
+      ).resolves.toBe(1);
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: eventId } }),
+      ).resolves.toMatchObject({
+        status: OutboxStatus.PENDING,
+        attemptCount: 5,
+        attemptLimit: 6,
+      });
+    });
+
+    it('rolls the allowance and requeue back if the audit insert fails', async () => {
+      const eventId = expectedFailedIds[0];
+      const original = await prisma.outboxEvent.findUniqueOrThrow({
+        where: { id: eventId },
+      });
+      const failure = new Error('Fictional retry audit failure');
+      const failingPrisma = prisma.$extends({
+        query: {
+          outboxRetryRequest: {
+            create() {
+              throw failure;
+            },
+          },
+        },
+      });
+      const failingService = new AutomationAdminService(
+        failingPrisma as unknown as PrismaService,
+      );
+      await expect(
+        failingService.retryEvent(eventId, { expectedAttemptCount: 5 }, admin),
+      ).rejects.toBe(failure);
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: eventId } }),
+      ).resolves.toEqual(original);
+      await expect(
+        prisma.outboxRetryRequest.count({ where: { eventId } }),
+      ).resolves.toBe(0);
+    });
+  });
+
+  describe('Manual retry audit database rules', () => {
+    function retryData(
+      overrides: Partial<Prisma.OutboxRetryRequestUncheckedCreateInput> = {},
+    ): Prisma.OutboxRetryRequestUncheckedCreateInput {
+      return {
+        eventId: expectedFailedIds[0],
+        requestedById: admin.staffId,
+        attemptCount: 5,
+        previousAttemptLimit: 5,
+        grantedAttemptLimit: 6,
+        ...overrides,
+      };
+    }
+
+    it.each([0, 2, 5])(
+      'records one extra attempt at count %s with its actor and timestamp',
+      async (attemptCount) => {
+        const data = retryData({
+          attemptCount,
+          grantedAttemptLimit: attemptCount + 1,
+        });
+        const row = await prisma.outboxRetryRequest.create({ data });
+        expect(row).toMatchObject(data);
+        expect(row.id).toEqual(expect.any(String));
+        expect(row.createdAt).toBeInstanceOf(Date);
+        await expect(
+          prisma.outboxRetryRequest.findUnique({
+            where: { id: row.id },
+            include: { event: true, requestedBy: true },
+          }),
+        ).resolves.toMatchObject({
+          event: { id: data.eventId },
+          requestedBy: { id: admin.staffId },
+        });
+      },
+    );
+
+    it.each([
+      {
+        values: { attemptCount: -1, grantedAttemptLimit: 0 },
+        constraint: 'attemptCount_nonnegative',
+      },
+      {
+        values: {
+          attemptCount: 0,
+          previousAttemptLimit: 0,
+          grantedAttemptLimit: 1,
+        },
+        constraint: 'previousLimit_valid',
+      },
+      {
+        values: { previousAttemptLimit: 4 },
+        constraint: 'previousLimit_valid',
+      },
+      { values: { grantedAttemptLimit: 5 }, constraint: 'grants_one_attempt' },
+      { values: { grantedAttemptLimit: 7 }, constraint: 'grants_one_attempt' },
+      {
+        values: {
+          attemptCount: 2147483647,
+          previousAttemptLimit: 2147483647,
+          grantedAttemptLimit: 2147483647,
+        },
+        constraint: 'grants_one_attempt',
+      },
+    ])(
+      'rejects invalid audit values on insert and update: $constraint %#',
+      async ({ values, constraint }) => {
+        const expected = new RegExp(`OutboxRetryRequest_${constraint}`);
+        await expect(
+          prisma.outboxRetryRequest.create({ data: retryData(values) }),
+        ).rejects.toThrow(expected);
+        const original = await prisma.outboxRetryRequest.create({
+          data: retryData(),
+        });
+        await expect(
+          prisma.outboxRetryRequest.update({
+            where: { id: original.id },
+            data: values,
+          }),
+        ).rejects.toThrow(expected);
+        await expect(
+          prisma.outboxRetryRequest.findUnique({ where: { id: original.id } }),
+        ).resolves.toEqual(original);
+      },
+    );
+
+    it('allows only one concurrent request record for the same event and attempt count', async () => {
+      const outcomes = await Promise.allSettled([
+        prisma.outboxRetryRequest.create({ data: retryData() }),
+        prisma.outboxRetryRequest.create({ data: retryData() }),
+      ]);
+      expect(
+        outcomes.filter((outcome) => outcome.status === 'fulfilled'),
+      ).toHaveLength(1);
+      expect(
+        outcomes.filter((outcome) => outcome.status === 'rejected'),
+      ).toEqual([
+        expect.objectContaining({
+          reason: expect.objectContaining({ code: 'P2002' }),
+        }),
+      ]);
+      await expect(
+        prisma.outboxRetryRequest.count({
+          where: { eventId: expectedFailedIds[0] },
+        }),
+      ).resolves.toBe(1);
+    });
+
+    it('permits later attempt counts and independent events without overwriting history', async () => {
+      await prisma.outboxRetryRequest.createMany({
+        data: [
+          retryData(),
+          retryData({
+            attemptCount: 6,
+            previousAttemptLimit: 6,
+            grantedAttemptLimit: 7,
+          }),
+          retryData({ eventId: expectedFailedIds[1] }),
+        ],
+      });
+      await expect(
+        prisma.outboxRetryRequest.count({
+          where: { eventId: { in: expectedFailedIds } },
+        }),
+      ).resolves.toBe(3);
+    });
+
+    it.each(['eventId', 'requestedById'] as const)(
+      'requires an existing %s',
+      async (field) => {
+        await expect(
+          prisma.outboxRetryRequest.create({
+            data: retryData({ [field]: randomUUID() }),
+          }),
+        ).rejects.toMatchObject({ code: 'P2003' });
+      },
+    );
+
+    it('prevents deletion of the referenced event and staff profile', async () => {
+      await prisma.outboxRetryRequest.create({ data: retryData() });
+      await expect(
+        prisma.outboxEvent.delete({ where: { id: expectedFailedIds[0] } }),
+      ).rejects.toMatchObject({ code: 'P2003' });
+      // This admin also submitted claims; deleting its retry records is never an implicit cascade.
+      await expect(
+        prisma.staffProfile.delete({ where: { id: admin.staffId } }),
+      ).rejects.toMatchObject({ code: 'P2003' });
+      await expect(
+        prisma.outboxRetryRequest.count({
+          where: { requestedById: admin.staffId },
+        }),
+      ).resolves.toBe(1);
+    });
+
+    it('rolls an audit insert back with its transaction', async () => {
+      const failure = new Error('Fictional later retry failure');
+      await expect(
+        prisma.$transaction(async (tx) => {
+          await tx.outboxRetryRequest.create({ data: retryData() });
+          throw failure;
+        }),
+      ).rejects.toBe(failure);
+      await expect(
+        prisma.outboxRetryRequest.count({
+          where: { eventId: expectedFailedIds[0] },
+        }),
+      ).resolves.toBe(0);
+    });
+  });
+
   it('returns only the newest 20 attempts for the requested event while retaining its lifetime count', async () => {
     const eventId = expectedFailedIds[0];
     await prisma.outboxEvent.update({
       where: { id: eventId },
-      data: { attemptCount: 25 },
+      data: { attemptCount: 25, attemptLimit: 25 },
     });
     await prisma.outboxDeliveryAttempt.createMany({
       data: Array.from({ length: 25 }, (_, index) => ({
