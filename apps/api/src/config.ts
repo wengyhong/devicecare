@@ -85,8 +85,27 @@ export const environmentSchema = z
       .default(DEFAULT_ATTACHMENT_BUCKET),
 
     ASSESSMENT_SLA_HOURS: z.coerce.number().int().min(1).max(8760).default(48),
+    AI_MODE: z.enum(['mock', 'gemini']).default('mock'),
+    GEMINI_API_KEY: z.string().trim().min(1).optional(),
+    AI_MODEL: z.string().trim().min(1).optional(),
   })
   .superRefine((environment, context) => {
+    if (environment.AI_MODE === 'gemini') {
+      if (!environment.GEMINI_API_KEY) {
+        context.addIssue({
+          code: 'custom',
+          path: ['GEMINI_API_KEY'],
+          message: 'Gemini API key is required in Gemini mode',
+        });
+      }
+      if (!environment.AI_MODEL) {
+        context.addIssue({
+          code: 'custom',
+          path: ['AI_MODEL'],
+          message: 'AI model is required in Gemini mode',
+        });
+      }
+    }
     if (
       environment.SUPABASE_STORAGE_SECRET_KEY !== undefined &&
       environment.SUPABASE_URL === undefined

@@ -17,6 +17,7 @@
     "cleanup:attachments": "npm run build && node dist/src/attachments/cleanup.js"
   },
   "dependencies": {
+    "@google/genai": "3.9.0",
     "@nestjs/common": "^12.6.2",
     "@nestjs/core": "^12.6.2",
     "@nestjs/platform-express": "^12.6.2",

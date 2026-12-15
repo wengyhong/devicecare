@@ -1,6 +1,57 @@
 import { describe, expect, it } from '@jest/globals';
 import { readEnvironment } from '../src/config.js';
 
+describe('AI provider environment settings', () => {
+  it('defaults to mock mode without provider settings', () => {
+    expect(readEnvironment({})).toMatchObject({ AI_MODE: 'mock' });
+    expect(readEnvironment({}).GEMINI_API_KEY).toBeUndefined();
+    expect(readEnvironment({}).AI_MODEL).toBeUndefined();
+  });
+
+  it('accepts and trims Gemini settings', () => {
+    expect(
+      readEnvironment({
+        AI_MODE: 'gemini',
+        GEMINI_API_KEY: ' fictional-key ',
+        AI_MODEL: ' fictional-model ',
+      }),
+    ).toMatchObject({
+      AI_MODE: 'gemini',
+      GEMINI_API_KEY: 'fictional-key',
+      AI_MODEL: 'fictional-model',
+    });
+  });
+
+  it.each([
+    { AI_MODE: 'gemini' },
+    { AI_MODE: 'gemini', GEMINI_API_KEY: 'fictional-key' },
+    { AI_MODE: 'gemini', AI_MODEL: 'fictional-model' },
+  ])('rejects incomplete Gemini configuration %#', (input) => {
+    expect(() => readEnvironment(input)).toThrow(
+      /Invalid environment configuration: (GEMINI_API_KEY|AI_MODEL)/,
+    );
+  });
+
+  it.each([
+    { AI_MODE: 'unsupported' },
+    { GEMINI_API_KEY: '   ' },
+    { AI_MODEL: '   ' },
+  ])('rejects invalid configured values %#', (input) => {
+    expect(() => readEnvironment(input)).toThrow(
+      /^Invalid environment configuration:/,
+    );
+  });
+
+  it('reports only field names when validation fails', () => {
+    expect(() =>
+      readEnvironment({
+        AI_MODE: 'gemini',
+        GEMINI_API_KEY: 'fictional-private-value',
+      }),
+    ).toThrow('Invalid environment configuration: AI_MODEL');
+  });
+});
+
 describe('n8n outgoing webhook credential configuration', () => {
   const url = 'http://127.0.0.1:5678/webhook/fictional-flow';
 

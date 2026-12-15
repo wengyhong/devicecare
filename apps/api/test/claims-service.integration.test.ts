@@ -11,6 +11,7 @@ import {
   jest,
 } from '@jest/globals';
 import { ForbiddenException } from '@nestjs/common';
+import { ClaimSummaryContextService } from '../src/ai/claim-summary-context.service.js';
 import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import { ClaimsService } from '../src/claims/claims.service.js';
 import { OutboxService } from '../src/automation/outbox.service.js';
@@ -19,6 +20,7 @@ import {
   ClaimHistoryAction,
   ClaimStatus,
   ClaimType,
+  DecisionOutcome,
   OutboxStatus,
   StaffRole,
 } from '../src/generated/prisma/enums.js';
@@ -85,6 +87,124 @@ describe('Claim submission purchase access with PostgreSQL', () => {
 
   afterAll(async () => {
     await prisma?.$disconnect();
+  });
+
+  describe('Scoped claim summary context', () => {
+    let claimId: string;
+    let contextService: ClaimSummaryContextService;
+
+    beforeEach(async () => {
+      claimId = randomUUID();
+      contextService = new ClaimSummaryContextService(prisma);
+      await prisma.staffProfile.create({
+        data: {
+          id: staff.staffId,
+          authUserId: randomUUID(),
+          displayName: 'Fictional Summary Staff',
+          role: staff.role,
+        },
+      });
+      await prisma.claim.create({
+        data: {
+          id: claimId,
+          purchaseRecordId: purchaseIds[0],
+          submittedById: staff.staffId,
+          assignedAssessorId: staff.staffId,
+          type: ClaimType.WARRANTY,
+          description: 'Excluded claim notes',
+        },
+      });
+    });
+
+    afterEach(async () => {
+      await prisma.claimHistory.deleteMany({ where: { claimId } });
+      await prisma.assessment.deleteMany({ where: { claimId } });
+      await prisma.decision.deleteMany({ where: { claimId } });
+      await prisma.claim.deleteMany({ where: { id: claimId } });
+      await prisma.staffProfile.deleteMany({ where: { id: staff.staffId } });
+    });
+
+    it('returns only the selected facts and the latest 20 history entries', async () => {
+      const timestamp = (version: number) =>
+        new Date(purchasedOn.getTime() + version * 1000);
+      await prisma.assessment.create({
+        data: {
+          claimId,
+          assessorId: staff.staffId,
+          findings: 'Recorded findings',
+        },
+      });
+      await prisma.decision.create({
+        data: {
+          claimId,
+          decidedById: staff.staffId,
+          outcome: DecisionOutcome.REJECTION,
+          rejectionReason: 'Recorded reason',
+        },
+      });
+      await prisma.claimHistory.createMany({
+        data: Array.from({ length: 22 }, (_, i) => ({
+          claimId,
+          actorId: staff.staffId,
+          claimVersion: i + 1,
+          action: ClaimHistoryAction.ASSESSOR_ASSIGNED,
+          fromStatus: ClaimStatus.SUBMITTED,
+          toStatus: ClaimStatus.SUBMITTED,
+          createdAt: timestamp(i + 1),
+          changes: { excludedDetails: 'Fictional private data' },
+        })),
+      });
+      await expect(contextService.findContext(claimId, staff)).resolves.toEqual(
+        {
+          status: ClaimStatus.SUBMITTED,
+          assessment: { findings: 'Recorded findings' },
+          decision: {
+            outcome: DecisionOutcome.REJECTION,
+            rejectionReason: 'Recorded reason',
+          },
+          history: Array.from({ length: 20 }, (_, i) => ({
+            action: ClaimHistoryAction.ASSESSOR_ASSIGNED,
+            fromStatus: ClaimStatus.SUBMITTED,
+            toStatus: ClaimStatus.SUBMITTED,
+            createdAt: timestamp(22 - i),
+          })),
+        },
+      );
+    });
+
+    it('allows an assigned warehouse user and conceals the claim from an unassigned warehouse user', async () => {
+      const warehouse = {
+        ...staff,
+        role: StaffRole.WAREHOUSE_STAFF,
+        storeIds: [],
+      };
+      await expect(
+        contextService.findContext(claimId, warehouse),
+      ).resolves.toEqual({
+        status: ClaimStatus.SUBMITTED,
+        assessment: null,
+        decision: null,
+        history: [],
+      });
+      await expect(
+        contextService.findContext(claimId, {
+          ...warehouse,
+          staffId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ status: 404, message: 'Claim not found' });
+    });
+
+    it('returns the same 404 for a different store and a missing claim', async () => {
+      await expect(
+        contextService.findContext(claimId, {
+          ...staff,
+          storeIds: [storeIds[1]],
+        }),
+      ).rejects.toMatchObject({ status: 404, message: 'Claim not found' });
+      await expect(
+        contextService.findContext(randomUUID(), staff),
+      ).rejects.toMatchObject({ status: 404, message: 'Claim not found' });
+    });
   });
 
   describe('Atomic claim creation', () => {

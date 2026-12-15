@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useClaimDetails } from '@/hooks/use-claim-details';
 import { Button } from '@/components/ui/button';
 import { ClaimDetailsView } from './claim-details-view';
+import { ClaimSummaryPanel } from './claim-summary-panel';
 import { ClaimHistoryPanel } from './claim-history-panel';
 import { AssessorAssignmentForm } from './assessor-assignment-form';
 import { BeginAssessmentButton } from './begin-assessment-button';
@@ -72,6 +73,11 @@ export function ClaimDetailsPanel({
       content = (
         <>
           <ClaimDetailsView claim={result.data} />
+          <ClaimSummaryPanel
+            key={`summary:${result.data.id}:${result.data.version}:${accessToken}`}
+            claimId={result.data.id}
+            accessToken={accessToken}
+          />
           <ClaimAssessmentView assessment={result.data.assessment} />
           <ClaimDecisionView decision={result.data.decision} />
           <ClaimCompletionView completion={result.data.completion} />

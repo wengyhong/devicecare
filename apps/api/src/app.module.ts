@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AiModule } from './ai/ai.module.js';
 import type { DynamicModule } from '@nestjs/common';
 import { HealthController } from './health/health.controller.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -37,6 +38,7 @@ export class AppModule {
         ),
         AttachmentModule.register(supabaseUrl, storageSecretKey, storageBucket),
         DashboardModule.register(assessmentSlaHours),
+        AiModule,
       ],
     };
   }
