@@ -47,6 +47,17 @@ describe('Admin event-list HTTP boundary through AppModule', () => {
     jest.fn<(query: unknown) => Promise<typeof profile | null>>();
   const findMany = jest.fn<(query: unknown) => Promise<(typeof event)[]>>();
   const count = jest.fn<(query: unknown) => Promise<number>>();
+  const preview = {
+    id: '77777777-7777-4777-8777-777777777777',
+    eventId: event.id,
+    title: 'Fictional acknowledgement',
+    body: 'Fictional claim submitted',
+    createdAt: event.createdAt,
+    event: { claimId: event.claimId, payload: { internal: true } },
+  };
+  const findPreviews =
+    jest.fn<(query: unknown) => Promise<(typeof preview)[]>>();
+  const countPreviews = jest.fn<() => Promise<number>>();
   const attempt = {
     id: '66666666-6666-4666-8666-666666666666',
     attemptNumber: 5,
@@ -86,6 +97,8 @@ describe('Admin event-list HTTP boundary through AppModule', () => {
     findUnique.mockReset().mockResolvedValue(profile);
     findMany.mockReset().mockResolvedValue([event]);
     count.mockReset().mockResolvedValue(1);
+    findPreviews.mockReset().mockResolvedValue([preview]);
+    countPreviews.mockReset().mockResolvedValue(7);
     findAttemptEvent.mockReset().mockResolvedValue(attemptEvent);
     transaction
       .mockReset()
@@ -107,6 +120,7 @@ describe('Admin event-list HTTP boundary through AppModule', () => {
       .useValue({
         staffProfile: { findUnique },
         outboxEvent: { findMany, count },
+        notificationPreview: { findMany: findPreviews, count: countPreviews },
         $transaction: transaction,
       })
       .overrideProvider(SupabaseTokenService)
@@ -119,6 +133,81 @@ describe('Admin event-list HTTP boundary through AppModule', () => {
 
   afterEach(async () => {
     await app?.close();
+  });
+
+  describe('Notification preview inbox', () => {
+    const inbox = () =>
+      request(app!.getHttpServer()).get(
+        '/api/automation/notification-previews',
+      );
+    const authenticatedInbox = () =>
+      inbox().set('Authorization', 'Bearer fictional-staff-token');
+
+    function expectNoPreviewReads() {
+      expect(findPreviews).not.toHaveBeenCalled();
+      expect(countPreviews).not.toHaveBeenCalled();
+    }
+
+    it('requires authenticated staff access', async () => {
+      await inbox().expect(401);
+      expectNoPreviewReads();
+    });
+
+    it.each([
+      StaffRole.STORE_STAFF,
+      StaffRole.WAREHOUSE_STAFF,
+      StaffRole.SUPPORT_STAFF,
+    ])('denies %s before reading previews', async (role) => {
+      findUnique.mockResolvedValue({ ...profile, role });
+      await authenticatedInbox().expect(403);
+      expectNoPreviewReads();
+    });
+
+    it.each([{ page: '0' }, { pageSize: '101' }, { status: 'FAILED' }])(
+      'rejects invalid inbox queries %#',
+      async (query) => {
+        await authenticatedInbox().query(query).expect(400);
+        expectNoPreviewReads();
+      },
+    );
+
+    it('uses pagination defaults and returns only explicit fields with a UTC timestamp', async () => {
+      const response = await authenticatedInbox().expect(200);
+      expect(response.body).toEqual({
+        items: [
+          {
+            id: preview.id,
+            eventId: event.id,
+            claimId: event.claimId,
+            title: preview.title,
+            body: preview.body,
+            createdAt: '2026-12-14T04:00:00.000Z',
+          },
+        ],
+        total: 7,
+        page: 1,
+        pageSize: 20,
+      });
+      expect(findPreviews).toHaveBeenCalledWith(
+        expect.objectContaining({ skip: 0, take: 20 }),
+      );
+    });
+
+    it('applies explicit pagination and preserves the total for an empty page', async () => {
+      findPreviews.mockResolvedValue([]);
+      const response = await authenticatedInbox()
+        .query({ page: '4', pageSize: '3' })
+        .expect(200);
+      expect(response.body).toEqual({
+        items: [],
+        total: 7,
+        page: 4,
+        pageSize: 3,
+      });
+      expect(findPreviews).toHaveBeenCalledWith(
+        expect.objectContaining({ skip: 9, take: 3 }),
+      );
+    });
   });
 
   function list() {

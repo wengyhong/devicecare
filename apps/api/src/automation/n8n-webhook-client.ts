@@ -8,6 +8,7 @@ import { ClaimSubmittedEvent } from './claim-submitted-event.schema.js';
 import { N8nDeliveryResult } from './n8n-delivery-result.js';
 import { getN8nResponseResult } from './n8n-response-result.js';
 import type { DeliveryFailureReason } from './n8n-delivery-result.js';
+import { AssessmentOverdueEvent } from './assessment-overdue-event.schema.js';
 @Injectable()
 export class N8NWebhookClient {
   constructor(
@@ -15,7 +16,9 @@ export class N8NWebhookClient {
     private readonly configuration: Readonly<N8nDeliveryConfiguration> | null,
   ) {}
 
-  async send(event: ClaimSubmittedEvent): Promise<N8nDeliveryResult> {
+  async send(
+    event: ClaimSubmittedEvent | AssessmentOverdueEvent,
+  ): Promise<N8nDeliveryResult> {
     if (this.configuration === null) {
       return {
         status: 'disabled',

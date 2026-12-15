@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { ListOutboxEventsInput } from './list-outbox-events.schema.js';
+import type { ListNotificationPreviewsInput } from './list-notification-previews.schema.js';
 import type { StaffAccess } from '../auth/staff-access.service.js';
 import { OutboxStatus, StaffRole } from '../generated/prisma/enums.js';
 import { PrismaService } from '../database/prisma.service.js';
@@ -78,6 +79,35 @@ export class AutomationAdminService {
           },
         }),
         this.prisma.outboxEvent.count({ where }),
+      ],
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+
+    return { items, total, page: input.page, pageSize: input.pageSize };
+  }
+
+  async listNotificationPreviews(
+    input: ListNotificationPreviewsInput,
+    staff: StaffAccess,
+  ) {
+    if (staff.role !== StaffRole.ADMIN) throw new ForbiddenException();
+
+    const [items, total] = await this.prisma.$transaction(
+      [
+        this.prisma.notificationPreview.findMany({
+          skip: (input.page - 1) * input.pageSize,
+          take: input.pageSize,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: {
+            id: true,
+            eventId: true,
+            title: true,
+            body: true,
+            createdAt: true,
+            event: { select: { claimId: true } },
+          },
+        }),
+        this.prisma.notificationPreview.count(),
       ],
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );

@@ -1,20 +1,21 @@
-# Admin automation checkpoint
+# Milestone 7 automation checkpoint
 
-Milestone 7 remains in progress. This checkpoint records the implementation and local verification on **14 December 2026**, following the [earlier outbox checkpoint](permissions.md#automation-checkpoint-evidence).
+Milestone 7 implementation and local verification were completed on **15 December 2026**. This document includes the admin and manual-retry work verified on **14 December 2026**, following the [earlier outbox checkpoint](permissions.md#automation-checkpoint-evidence).
 
 ## Implemented behaviour
 
 The admin workspace contains an automation event list with status filters, pagination, and manual refresh. It defaults to failed events. Claim IDs open the existing claim details; event IDs open delivery-attempt history. Attempt history shows the newest 20 records, the lifetime attempt count, readable statuses, HTTP status, bounded error information, and timestamps displayed in the browser's local timezone. API timestamps remain UTC ISO strings.
 
-Active admins can view events across stores without a store assignment. NestJS authenticates the Supabase access token and resolves the active staff profile and application role on the server. Other staff roles cannot use the automation endpoints. Event responses select explicit fields and exclude payloads and lease tokens.
+The admin workspace also has a paginated notification preview inbox. It shows the saved preview text and links to the corresponding claim. Active admins can view events and previews across stores without a store assignment. NestJS authenticates the Supabase access token and resolves the active staff profile and application role on the server. Other staff roles cannot use these endpoints. Event responses select explicit fields and exclude payloads and lease tokens.
 
-| Endpoint                                  | Behaviour                                                                                                |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `GET /api/automation/events`              | Filter by status and paginate; default `FAILED`, page 1, page size 20.                                   |
-| `GET /api/automation/events/:id/attempts` | Return the newest 20 attempts and lifetime count; missing event returns 404.                             |
-| `POST /api/automation/events/:id/retry`   | Accept only `{ "expectedAttemptCount": 5 }`; return 200 after requeueing. The count shown is an example. |
+| Endpoint                                    | Behaviour                                                                                                |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `GET /api/automation/events`                | Filter by status and paginate; default `FAILED`, page 1, page size 20.                                   |
+| `GET /api/automation/events/:id/attempts`   | Return the newest 20 attempts and lifetime count; missing event returns 404.                             |
+| `POST /api/automation/events/:id/retry`     | Accept only `{ "expectedAttemptCount": 5 }`; return 200 after requeueing. The count shown is an example. |
+| `GET /api/automation/notification-previews` | List previews newest first with a claim ID; default page 1, page size 20.                                |
 
-Event-list and attempt-history reads use `RepeatableRead` transactions for a consistent snapshot. Manual retry uses a `ReadCommitted` transaction with a conditional update to handle concurrent changes.
+Event list, attempt history, and preview inbox reads use `RepeatableRead` transactions for a consistent snapshot. Manual retry uses a `ReadCommitted` transaction with a conditional update to handle concurrent changes.
 
 ## Manual retry and audit
 
@@ -32,7 +33,7 @@ The frontend enables retry only on failed rows, prevents duplicate in-flight cli
 
 ## Verification evidence
 
-The following targeted checks passed during implementation; they are not a fresh run of every repository test:
+The following targeted checks passed during the 14 December admin and retry checkpoint. See the completion checks below for the later regression runs.
 
 - The outbox PostgreSQL suite passed **269 tests**, including stored-limit failure and expiry handling, exhausted-event selection and claim prevention, final allowed claims, stale allowances, and constraint enforcement.
 - The admin PostgreSQL suite passed **35 tests**, including audit constraints, foreign keys, concurrent duplicate prevention, eligible and early-failure retry, stale/ineligible requests, and rollback on audit insertion failure.
@@ -40,7 +41,6 @@ The following targeted checks passed during implementation; they are not a fresh
 - The retry-request schema passed **28 unit tests**; the retry service permission boundary passed **3 unit tests**. Other worker/service unit checks passed as recorded during their individual changes.
 - Browser checks passed for the retry response schema (**5 tests**), request function (**21 tests**), and button (**14 cases across the initial run and a corrected-selector rerun**).
 - The affected panel, table, and history browser selection passed **57 tests**, including **6 new retry-panel tests** for refresh, current expected counts, eligible statuses, and confirmation after reload failure.
-- API builds and frontend type checks passed alongside the relevant changes. Targeted lint, formatting, and whitespace checks passed. The latest frontend production build was before the retry button was mounted; it retained the existing bundle-size warning. A fresh full production build and full repository regression run have not been performed for this checkpoint.
 
 Live verification was performed by the developer against local NestJS/PostgreSQL and Docker n8n, rather than the isolated browser mocks:
 
@@ -50,12 +50,35 @@ Live verification was performed by the developer against local NestJS/PostgreSQL
 
 The local audit query is evidence for that event, not a live test of every conflict, failure, or permission path. Those paths have targeted automated coverage. Preview duplication was verified at the earlier checkpoint; a fresh preview-count query was not part of this manual-retry live check. Audit records are created by the application without update/delete endpoints; database-level immutability against privileged operators is not claimed.
 
-## Remaining Milestone 7 work
+## Overdue assessment follow-ups
 
-- Admin notification-preview inbox reads and UI.
-- Overdue assessment follow-up scheduling, event handling, and n8n workflow.
-- Importable workflow exports without secrets, plus clean-import verification.
-- Consolidated regression verification and the milestone completion checkpoint.
-- Deployed automation verification; all evidence above is local development evidence.
+The scheduled backend check uses the [dashboard's overdue assessment rule](dashboard.md#time-and-assessment-target) and the same `ASSESSMENT_SLA_HOURS` setting. A claim qualifies while it is `SUBMITTED` or `ASSESSMENT` and the current UTC time is strictly later than its submission time plus the configured SLA. A claim is still within the SLA at the exact deadline.
+
+With webhook delivery configured, the API starts scanning after 60 seconds and waits 60 seconds after each scan settles before starting another. Each transaction selects up to 50 eligible claims, oldest first. It skips claims with an existing overdue event and uses `assessment.overdue:<claimId>` as a unique key so concurrent scanners also insert at most one follow-up per claim. The event saves both the original deadline and the time the scan detected it. A failed scan logs a controlled error and tries again at the next interval.
+
+The outbox worker delivers the event to n8n and handles retries. The shared webhook routes `claim.submitted` and `assessment.overdue` to their respective NestJS callbacks. Each callback loads the stored event by ID and saves or reuses one development preview, visible in the admin inbox. The overdue preview describes the claim and deadline captured when it was queued.
+
+## Import the local n8n workflow
+
+The [DeviceCare workflow export](../workflows/n8n/devicecare-automation.json) contains both branches and was tested with local Docker n8n **3.5.6**. It imports inactive, with no credential values or instance-specific credential references.
+
+1. Start the local services with `docker compose --profile automation up -d db-dev n8n`. In the n8n editor, import the JSON into a new workflow.
+2. Create two separate **Header Auth** credentials. Set the header name to `Authorization` and the value to `Bearer ` followed by the corresponding secret. Select the outbound API credential on the **Webhook** node and the callback credential on **both HTTP Request nodes**.
+
+   | n8n credential name          | Nodes                   | Secret in `apps/api/.env`    |
+   | ---------------------------- | ----------------------- | ---------------------------- |
+   | `DeviceCare — NestJS to n8n` | Webhook                 | `N8N_WEBHOOK_SECRET`         |
+   | `DeviceCare — n8n to NestJS` | Both HTTP Request nodes | `AUTOMATION_CALLBACK_SECRET` |
+
+3. Check the two HTTP Request URLs. The Docker development export targets `http://host.docker.internal:3001/api/internal/automation/claim-submitted` and `http://host.docker.internal:3001/api/internal/automation/assessment-overdue`. Both send a JSON body containing only `eventId`.
+4. To test the imported copy, use a distinct webhook path such as `devicecare-import-test`, start a test execution, and POST a known stored event to the test URL. Repeat for both event types and compare the returned `notificationId` to the saved preview. Leave test copies unpublished.
+5. When ready to use the workflow for local delivery, publish the intended workflow. Set `N8N_WEBHOOK_URL` in `apps/api/.env` to its production URL, for example `http://127.0.0.1:5678/webhook/devicecare-claim-submitted`, and restart the API. The delivery and scan workers start when webhook delivery is configured.
+
+## Completion evidence and deployment limits
+
+- **Scheduled delivery:** the local scan queued an overdue claim, and the worker marked it `DELIVERED` on attempt **1**. PostgreSQL showed one `Assessment overdue` preview. After another scan, the claim still had one follow-up. The admin inbox displayed the saved preview and opened its linked claim.
+- **Routing and recovery:** an overdue event initially reached the submission callback and was rejected. After publishing the corrected routing, a manual retry succeeded with HTTP **200** on attempt **2** and reused the existing overdue preview.
+- **Clean import:** both event types were processed through a fresh, unpublished import after assigning local credentials. Both returned their original preview IDs.
+- **Regression checks:** the developer reported a passing full API test run, **773 PostgreSQL integration tests across 15 suites**, and **191 selected Playwright tests** for automation and the inbox. The workspace build, lint, formatting, and whitespace checks passed. The web build still reports the existing Vite bundle-size warning.
 
 External customer delivery remains disabled. Application data still uses local PostgreSQL; hosted application PostgreSQL and deployed n8n remain unverified. See the [permission matrix and retry policy](permissions.md#automation-permissions) for the server-enforced boundaries.

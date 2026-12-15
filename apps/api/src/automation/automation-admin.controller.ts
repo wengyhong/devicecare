@@ -15,6 +15,8 @@ import { StaffAuthGuard } from '../auth/staff-auth.guard.js';
 import type { StaffRequest } from '../auth/staff-request.js';
 import { ZodValidationPipe } from '../common/zod-validation.pipe.js';
 import { AutomationAdminService } from './automation-admin.service.js';
+import { listNotificationPreviewsSchema } from './list-notification-previews.schema.js';
+import type { ListNotificationPreviewsInput } from './list-notification-previews.schema.js';
 import { listOutboxEventsSchema } from './list-outbox-events.schema.js';
 import type { ListOutboxEventsInput } from './list-outbox-events.schema.js';
 import { retryOutboxEventSchema } from './retry-outbox-event.schema.js';
@@ -60,6 +62,33 @@ export class AutomationAdminController {
         httpStatus: attempt.httpStatus,
         error: attempt.error,
       })),
+    };
+  }
+
+  @Get('notification-previews')
+  async listNotificationPreviews(
+    @Query(new ZodValidationPipe(listNotificationPreviewsSchema))
+    input: ListNotificationPreviewsInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+
+    const result = await this.adminService.listNotificationPreviews(
+      input,
+      request.staff,
+    );
+    return {
+      items: result.items.map((preview) => ({
+        id: preview.id,
+        eventId: preview.eventId,
+        claimId: preview.event.claimId,
+        title: preview.title,
+        body: preview.body,
+        createdAt: preview.createdAt.toISOString(),
+      })),
+      total: result.total,
+      page: result.page,
+      pageSize: result.pageSize,
     };
   }
 

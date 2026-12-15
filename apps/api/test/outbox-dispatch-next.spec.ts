@@ -126,6 +126,61 @@ describe('Dispatch one outbox event', () => {
     expect(fail).not.toHaveBeenCalled();
   });
 
+  it('sends an overdue assessment with its deadline and marks it delivered after confirmation', async () => {
+    const deadlineAt = '2026-12-11T03:59:00.000Z';
+    const storeId = '33333333-3333-4333-8333-333333333333';
+    claim.mockResolvedValue({
+      ...claimed,
+      eventType: 'assessment.overdue',
+      payload: { storeId, deadlineAt },
+    });
+
+    await expect(service.dispatchNext()).resolves.toEqual({
+      status: 'delivered',
+      eventId: claimed.id,
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({
+      eventId: claimed.id,
+      type: 'assessment.overdue',
+      schemaVersion: 1,
+      occurredAt: startedAt.toISOString(),
+      data: { claimId: claimed.claimId, storeId, deadlineAt },
+    });
+    expect(complete).toHaveBeenCalledWith(
+      claimed.id,
+      claimed.leaseToken,
+      200,
+      completedAt,
+    );
+    expect(fail).not.toHaveBeenCalled();
+  });
+
+  it('records a terminal invalid-event failure for an overdue event missing its deadline', async () => {
+    claim.mockResolvedValue({ ...claimed, eventType: 'assessment.overdue' });
+
+    await expect(service.dispatchNext()).resolves.toEqual({
+      status: 'attempt_failed',
+      eventId: claimed.id,
+      reason: 'invalid_event',
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+    expect(fail).toHaveBeenCalledWith(
+      claimed.id,
+      claimed.leaseToken,
+      claimed.attemptCount,
+      claimed.attemptLimit,
+      {
+        status: 'failed',
+        reason: 'invalid_event',
+        retryable: false,
+        httpStatus: null,
+      },
+      startedAt,
+    );
+  });
+
   it('does not send before the claim operation finishes', async () => {
     let release!: (value: OutboxEvent) => void;
     claim.mockReturnValue(

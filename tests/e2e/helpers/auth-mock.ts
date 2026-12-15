@@ -124,6 +124,7 @@ export const fictionalClaimHistory = [
 
 export type MockServices = {
   getOutboxEvents: Handler;
+  getNotificationPreviews: Handler;
   outboxEventListCalls: {
     url: string;
     method: string;
@@ -288,6 +289,10 @@ export const test = base.extend<{ services: MockServices }>({
             json: { items: [], total: 0, page: 1, pageSize: 20 },
           }),
         outboxEventListCalls: [],
+        getNotificationPreviews: (route) =>
+          route.fulfill({
+            json: { items: [], total: 0, page: 1, pageSize: 20 },
+          }),
         getDashboard: (route) =>
           route.fulfill({
             json: {
@@ -388,6 +393,14 @@ export const test = base.extend<{ services: MockServices }>({
       await page.route('**/*', async (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        if (
+          url.origin === apiOrigin &&
+          url.pathname === '/api/automation/notification-previews' &&
+          request.method() === 'GET'
+        ) {
+          await services.getNotificationPreviews(route);
+          return;
+        }
         if (
           url.origin === apiOrigin &&
           url.pathname === '/api/automation/events' &&

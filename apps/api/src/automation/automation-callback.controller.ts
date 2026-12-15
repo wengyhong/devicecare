@@ -28,4 +28,15 @@ export class AutomationCallbackController {
   ): Promise<DeliveryConfirmation> {
     return this.notificationPreviewService.processSubmission(input.eventId);
   }
+
+  @Post('assessment-overdue')
+  @HttpCode(HttpStatus.OK)
+  processAssessmentOverdue(
+    @Body(new ZodValidationPipe(processSubmissionSchema))
+    input: ProcessSubmissionInput,
+  ): Promise<DeliveryConfirmation> {
+    return this.notificationPreviewService.processAssessmentOverdue(
+      input.eventId,
+    );
+  }
 }

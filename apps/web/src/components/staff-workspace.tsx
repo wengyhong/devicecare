@@ -6,6 +6,7 @@ import { DeviceLookupForm } from './device-lookup-form';
 import { ClaimListPanel } from './claim-list-panel';
 import { ClaimDetailsPanel } from './claim-details-panel';
 import { OutboxEventListPanel } from './outbox-event-list-panel';
+import { NotificationPreviewInbox } from './notification-preview-inbox';
 
 type Props = { staff: StaffAccess; accessToken: string };
 
@@ -44,10 +45,16 @@ export function StaffWorkspace({ staff, accessToken }: Props) {
         onSelect={setSelectedClaimId}
       />
       {staff.role === 'ADMIN' && (
-        <OutboxEventListPanel
-          accessToken={accessToken}
-          onSelectClaim={setSelectedClaimId}
-        />
+        <>
+          <OutboxEventListPanel
+            accessToken={accessToken}
+            onSelectClaim={setSelectedClaimId}
+          />
+          <NotificationPreviewInbox
+            accessToken={accessToken}
+            onSelectClaim={setSelectedClaimId}
+          />
+        </>
       )}
       <ClaimDetailsPanel
         staffRole={staff.role}

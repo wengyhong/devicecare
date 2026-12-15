@@ -12,6 +12,7 @@ import {
 import { PrismaService } from '../src/database/prisma.service.js';
 import { Prisma } from '../src/generated/prisma/client.js';
 import {
+  ClaimStatus,
   ClaimType,
   OutboxAttemptStatus,
   OutboxStatus,
@@ -135,6 +136,226 @@ describe('Automation outbox database constraints', () => {
       ...overrides,
     };
   }
+
+  describe('Overdue assessment candidate selection', () => {
+    const service = new OutboxService();
+    const slaHours = 48;
+    const cutoff = new Date(startedAt.getTime() - slaHours * 3_600_000);
+    const older = new Date(cutoff.getTime() - 1);
+
+    it.each([
+      [ClaimStatus.SUBMITTED, -1, true],
+      [ClaimStatus.ASSESSMENT, -1, true],
+      [ClaimStatus.SUBMITTED, 0, false],
+      [ClaimStatus.SUBMITTED, 1, false],
+      [ClaimStatus.DECISION_PENDING, -1, false],
+    ] as const)(
+      'checks %s at cutoff offset %i ms',
+      async (status, offset, eligible) => {
+        const createdAt = new Date(cutoff.getTime() + offset);
+        await prisma.claim.update({
+          where: { id: claimId },
+          data: { status, createdAt },
+        });
+
+        const candidates = await service.findOverdueAssessmentCandidates(
+          startedAt,
+          slaHours,
+          prisma,
+        );
+        expect(
+          candidates.find((candidate) => candidate.id === claimId),
+        ).toEqual(
+          eligible
+            ? { id: claimId, createdAt, purchaseRecord: { storeId } }
+            : undefined,
+        );
+      },
+    );
+
+    it('accepts a claim with a submission event and skips it once a follow-up exists', async () => {
+      await prisma.claim.update({
+        where: { id: claimId },
+        data: { createdAt: older },
+      });
+      await service.enqueueClaimSubmitted(claimId, storeId, older, prisma);
+      const candidates = () =>
+        service.findOverdueAssessmentCandidates(startedAt, slaHours, prisma);
+      expect((await candidates()).map(({ id }) => id)).toContain(claimId);
+
+      await service.enqueueAssessmentOverdue(
+        claimId,
+        storeId,
+        new Date(startedAt.getTime() - 1),
+        startedAt,
+        prisma,
+      );
+      expect((await candidates()).map(({ id }) => id)).not.toContain(claimId);
+    });
+
+    it('takes the oldest 50 and breaks equal submission times by ID', async () => {
+      const ids = Array.from({ length: 52 }, () => randomUUID()).sort();
+      const rollback = new Error('Discard batch fixtures');
+
+      await expect(
+        prisma.$transaction(async (tx) => {
+          await tx.claim.createMany({
+            data: ids.map((id, index) => ({
+              id,
+              purchaseRecordId: purchaseId,
+              submittedById: staffId,
+              type: ClaimType.WARRANTY,
+              description: 'Fictional overdue batch fixture',
+              createdAt: index === 51 ? new Date(older.getTime() - 1) : older,
+            })),
+          });
+          const candidates = await service.findOverdueAssessmentCandidates(
+            startedAt,
+            slaHours,
+            tx,
+          );
+          expect(candidates.map(({ id }) => id)).toEqual([
+            ids[51],
+            ...ids.slice(0, 49),
+          ]);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+    });
+  });
+
+  describe('Overdue assessment batch', () => {
+    const service = new OutboxService();
+    const slaHours = 48;
+    const cutoff = new Date(startedAt.getTime() - slaHours * 3_600_000);
+
+    function enqueueBatch() {
+      return prisma.$transaction((tx) =>
+        service.enqueueOverdueAssessmentBatch(startedAt, slaHours, tx),
+      );
+    }
+
+    it('queues nothing at the exact deadline', async () => {
+      await prisma.claim.update({
+        where: { id: claimId },
+        data: { createdAt: cutoff },
+      });
+      await expect(enqueueBatch()).resolves.toBe(0);
+      await expect(
+        prisma.outboxEvent.count({ where: { claimId } }),
+      ).resolves.toBe(0);
+    });
+
+    it('counts only new events across concurrent and repeated batches and preserves the deadline', async () => {
+      const deadlineAt = new Date(startedAt.getTime() - 1_000);
+      const createdAt = new Date(cutoff.getTime() - 1_000);
+      await prisma.claim.update({
+        where: { id: claimId },
+        data: { createdAt },
+      });
+
+      const counts = await Promise.all([enqueueBatch(), enqueueBatch()]);
+      expect(counts.sort()).toEqual([0, 1]);
+      await expect(enqueueBatch()).resolves.toBe(0);
+      await expect(
+        prisma.outboxEvent.findMany({ where: { claimId } }),
+      ).resolves.toEqual([
+        expect.objectContaining({
+          eventType: 'assessment.overdue',
+          occurredAt: startedAt,
+          payload: { storeId, deadlineAt: deadlineAt.toISOString() },
+        }),
+      ]);
+    });
+
+    it('rolls back its inserts with the caller transaction', async () => {
+      await prisma.claim.update({
+        where: { id: claimId },
+        data: { createdAt: new Date(cutoff.getTime() - 1) },
+      });
+      const rollback = new Error('Fictional batch rollback');
+      await expect(
+        prisma.$transaction(async (tx) => {
+          expect(
+            await service.enqueueOverdueAssessmentBatch(
+              startedAt,
+              slaHours,
+              tx,
+            ),
+          ).toBe(1);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+      await expect(
+        prisma.outboxEvent.count({ where: { claimId } }),
+      ).resolves.toBe(0);
+    });
+  });
+
+  describe('Overdue assessment enqueue', () => {
+    const service = new OutboxService();
+    const key = () => `assessment.overdue:${claimId}`;
+
+    it('keeps the first follow-up and allows a separate submission event for the same claim', async () => {
+      await prisma.$transaction((tx) =>
+        service.enqueueClaimSubmitted(claimId, storeId, startedAt, tx),
+      );
+      await expect(
+        prisma.$transaction((tx) =>
+          service.enqueueAssessmentOverdue(
+            claimId,
+            storeId,
+            startedAt,
+            finishedAt,
+            tx,
+          ),
+        ),
+      ).resolves.toBe(true);
+      await expect(
+        prisma.$transaction((tx) =>
+          service.enqueueAssessmentOverdue(
+            claimId,
+            storeId,
+            startedAt,
+            new Date(finishedAt.getTime() + 1000),
+            tx,
+          ),
+        ),
+      ).resolves.toBe(false);
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { deduplicationKey: key() } }),
+      ).resolves.toMatchObject({
+        claimId,
+        eventType: 'assessment.overdue',
+        schemaVersion: 1,
+        status: OutboxStatus.PENDING,
+        attemptCount: 0,
+        occurredAt: finishedAt,
+        payload: { storeId, deadlineAt: startedAt.toISOString() },
+      });
+      await expect(
+        prisma.outboxEvent.count({ where: { claimId } }),
+      ).resolves.toBe(2);
+    });
+
+    it('inserts one follow-up across concurrent transactions', async () => {
+      const enqueue = () =>
+        prisma.$transaction((tx) =>
+          service.enqueueAssessmentOverdue(
+            claimId,
+            storeId,
+            startedAt,
+            finishedAt,
+            tx,
+          ),
+        );
+      const outcomes = await Promise.all([enqueue(), enqueue()]);
+      expect(outcomes.filter(Boolean)).toHaveLength(1);
+      await expect(
+        prisma.outboxEvent.count({ where: { deduplicationKey: key() } }),
+      ).resolves.toBe(1);
+    });
+  });
 
   describe('Dispatcher claim transaction', () => {
     const configuredClient = new N8NWebhookClient({
@@ -2950,6 +3171,53 @@ describe('Automation outbox database constraints', () => {
           throw rollback;
         }),
       ).rejects.toBe(rollback);
+    });
+  });
+
+  describe('Overdue assessment preview processing', () => {
+    it('preserves one preview with the stored deadline across concurrent callbacks', async () => {
+      const event = await prisma.outboxEvent.create({
+        data: eventData({
+          eventType: 'assessment.overdue',
+          occurredAt: finishedAt,
+          payload: { storeId, deadlineAt: startedAt.toISOString() },
+        }),
+      });
+      const service = new NotificationPreviewService(prisma);
+      const [first, second] = await Promise.all([
+        service.processAssessmentOverdue(event.id),
+        service.processAssessmentOverdue(event.id),
+      ]);
+      expect(second).toEqual(first);
+      expect(first).toMatchObject({ eventId: event.id, status: 'processed' });
+      const previews = await prisma.notificationPreview.findMany({
+        where: { eventId: event.id },
+      });
+      expect(previews).toEqual([
+        expect.objectContaining({
+          id: first.notificationId,
+          title: 'Assessment overdue',
+        }),
+      ]);
+      expect(previews[0].body).toContain(claimId);
+      expect(previews[0].body).toContain(startedAt.toISOString());
+      await expect(service.processAssessmentOverdue(event.id)).resolves.toEqual(
+        first,
+      );
+      await expect(
+        prisma.notificationPreview.findMany({ where: { eventId: event.id } }),
+      ).resolves.toEqual(previews);
+    });
+
+    it('rejects a submission event without writing an overdue preview', async () => {
+      const event = await prisma.outboxEvent.create({ data: eventData() });
+      const service = new NotificationPreviewService(prisma);
+      await expect(
+        service.processAssessmentOverdue(event.id),
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        prisma.notificationPreview.count({ where: { eventId: event.id } }),
+      ).resolves.toBe(0);
     });
   });
 

@@ -15,6 +15,11 @@ describe('Stored submission event reader', () => {
     occurredAt: new Date('2026-12-10T04:00:00.123Z'),
   };
   const findUnique = jest.fn<(query: unknown) => Promise<unknown>>();
+  const overdueRow = {
+    ...row,
+    eventType: 'assessment.overdue',
+    payload: { ...row.payload, deadlineAt: '2026-12-10T04:00:00.000Z' },
+  };
   const transactionFind = jest.fn<(query: unknown) => Promise<unknown>>();
   const service = new NotificationPreviewService({
     outboxEvent: { findUnique },
@@ -93,6 +98,37 @@ describe('Stored submission event reader', () => {
     transactionFind.mockRejectedValue(failure);
     await expect(service.findSubmissionEvent(row.id, tx)).rejects.toBe(failure);
     expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it('uses the supplied transaction to reconstruct an overdue event with its stored deadline', async () => {
+    transactionFind.mockResolvedValue(overdueRow);
+    await expect(
+      service.findAssessmentOverdueEvent(row.id, tx),
+    ).resolves.toEqual({
+      eventId: row.id,
+      type: 'assessment.overdue',
+      schemaVersion: 1,
+      occurredAt: '2026-12-10T04:00:00.123Z',
+      data: { claimId: row.claimId, ...overdueRow.payload },
+    });
+    expect(findUnique).not.toHaveBeenCalled();
+  });
+
+  it('reports missing overdue events as 404', async () => {
+    findUnique.mockResolvedValue(null);
+    await expect(
+      service.findAssessmentOverdueEvent(row.id),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('rejects mismatched event types in both readers', async () => {
+    await expect(
+      service.findAssessmentOverdueEvent(row.id),
+    ).rejects.toMatchObject({ status: 400 });
+    findUnique.mockResolvedValue(overdueRow);
+    await expect(service.findSubmissionEvent(row.id)).rejects.toMatchObject({
+      status: 400,
+    });
   });
 });
 

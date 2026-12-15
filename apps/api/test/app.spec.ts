@@ -29,6 +29,7 @@ import { OutboxDispatcherService } from '../src/automation/outbox-dispatcher.ser
 import { N8NWebhookClient } from '../src/automation/n8n-webhook-client.js';
 import { OutboxWorkerService } from '../src/automation/outbox-worker.service.js';
 import { AutomationAdminService } from '../src/automation/automation-admin.service.js';
+import { OverdueAssessmentScanService } from '../src/automation/overdue-assessment-scan.service.js';
 
 describe('Application startup configuration', () => {
   it.each([
@@ -38,8 +39,10 @@ describe('Application startup configuration', () => {
       webhookSecret: 'a'.repeat(64),
     },
   ])(
-    'wires sender configuration through exactly one automation module; case %#',
+    'wires sender configuration and the configured SLA through exactly one automation module; case %#',
     async (configuration) => {
+      const assessmentSlaHours = 36;
+      const bootTime = new Date('2026-12-15T02:42:23.003Z');
       const module = await Test.createTestingModule({
         imports: [
           AppModule.register(
@@ -48,7 +51,7 @@ describe('Application startup configuration', () => {
             14,
             undefined,
             undefined,
-            48,
+            assessmentSlaHours,
             'b'.repeat(64),
             configuration,
           ),
@@ -61,7 +64,10 @@ describe('Application startup configuration', () => {
       const cycle = jest
         .spyOn(worker, 'runOnce')
         .mockResolvedValue({ status: 'idle' });
-      jest.useFakeTimers();
+      const scan = jest
+        .spyOn(module.get(OverdueAssessmentScanService), 'runOnce')
+        .mockResolvedValue(0);
+      jest.useFakeTimers({ now: bootTime });
       try {
         await module.init();
         expect(module.get(N8N_DELIVERY_CONFIGURATION)).toEqual(
@@ -81,6 +87,16 @@ describe('Application startup configuration', () => {
         ).toHaveLength(1);
         await jest.advanceTimersByTimeAsync(1000);
         expect(cycle).toHaveBeenCalledTimes(configuration ? 1 : 0);
+        await jest.advanceTimersByTimeAsync(58_999);
+        expect(scan).not.toHaveBeenCalled();
+        await jest.advanceTimersByTimeAsync(1);
+        expect(scan).toHaveBeenCalledTimes(configuration ? 1 : 0);
+        if (configuration) {
+          expect(scan).toHaveBeenCalledWith(
+            new Date(bootTime.getTime() + 60_000),
+            assessmentSlaHours,
+          );
+        }
       } finally {
         await module.close();
         expect(jest.getTimerCount()).toBe(0);

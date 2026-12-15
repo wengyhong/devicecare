@@ -6,10 +6,12 @@ import {
   Prisma,
 } from '../generated/prisma/client.js';
 import { claimSubmittedEventSchema } from './claim-submitted-event.schema.js';
+import { assessmentOverdueEventSchema } from './assessment-overdue-event.schema.js';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_DELIVERY_POLICY } from './automation-policy.js';
 import { N8nDeliveryResult } from './n8n-delivery-result.js';
 import { getRetryDelayMs } from './retry-delay.js';
+import { getOverdueAssessmentFilter } from '../dashboard/overdue-assessment-filter.js';
 
 @Injectable()
 export class OutboxService {
@@ -30,6 +32,28 @@ export class OutboxService {
         occurredAt,
       },
     });
+  }
+
+  async enqueueAssessmentOverdue(
+    claimId: string,
+    storeId: string,
+    deadlineAt: Date,
+    occurredAt: Date,
+    tx: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const eventType = assessmentOverdueEventSchema.shape.type.value;
+    const result = await tx.outboxEvent.createMany({
+      data: {
+        claimId,
+        eventType,
+        schemaVersion: assessmentOverdueEventSchema.shape.schemaVersion.value,
+        payload: { storeId, deadlineAt: deadlineAt.toISOString() },
+        deduplicationKey: `${eventType}:${claimId}`,
+        occurredAt,
+      },
+      skipDuplicates: true,
+    });
+    return result.count === 1;
   }
 
   async findNextPendingEvent(
@@ -276,5 +300,69 @@ export class OutboxService {
     if (updated.count !== 1) {
       throw new Error('Active delivery attempt not found');
     }
+  }
+
+  async findOverdueAssessmentCandidates(
+    referenceTime: Date,
+    slaHours: number,
+    tx: Prisma.TransactionClient,
+  ) {
+    const where = {
+      ...getOverdueAssessmentFilter(referenceTime, slaHours),
+      outboxEvents: {
+        none: {
+          eventType: assessmentOverdueEventSchema.shape.type.value,
+        },
+      },
+    };
+
+    return await tx.claim.findMany({
+      where,
+      orderBy: [
+        {
+          createdAt: 'asc',
+        },
+        { id: 'asc' },
+      ],
+      take: 50,
+      select: {
+        id: true,
+        createdAt: true,
+        purchaseRecord: {
+          select: {
+            storeId: true,
+          },
+        },
+      },
+    });
+  }
+
+  async enqueueOverdueAssessmentBatch(
+    referenceTime: Date,
+    slaHours: number,
+    tx: Prisma.TransactionClient,
+  ): Promise<number> {
+    const batch = await this.findOverdueAssessmentCandidates(
+      referenceTime,
+      slaHours,
+      tx,
+    );
+    let insertedCount = 0;
+
+    for (const b of batch) {
+      const deadlineAt = new Date(b.createdAt.getTime() + slaHours * 3_600_000);
+
+      const canEnqueue = await this.enqueueAssessmentOverdue(
+        b.id,
+        b.purchaseRecord.storeId,
+        deadlineAt,
+        referenceTime,
+        tx,
+      );
+
+      if (canEnqueue) insertedCount += 1;
+    }
+
+    return insertedCount;
   }
 }

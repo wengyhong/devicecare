@@ -33,6 +33,7 @@ export class AppModule {
           returnWindowDays,
           callbackSecret,
           deliveryConfiguration,
+          assessmentSlaHours,
         ),
         AttachmentModule.register(supabaseUrl, storageSecretKey, storageBucket),
         DashboardModule.register(assessmentSlaHours),

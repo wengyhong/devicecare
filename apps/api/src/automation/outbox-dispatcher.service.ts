@@ -7,6 +7,8 @@ import type { N8nDeliveryResult } from './n8n-delivery-result.js';
 import { toClaimSubmittedEvent } from './to-claim-submitted-event.js';
 import type { OutboxDispatchResult } from './outbox-dispatch-result.js';
 import type { ClaimSubmittedEvent } from './claim-submitted-event.schema.js';
+import { AssessmentOverdueEvent } from './assessment-overdue-event.schema.js';
+import { toAssessmentOverdueEvent } from './to-assessment-overdue-event.js';
 
 @Injectable()
 export class OutboxDispatcherService {
@@ -162,9 +164,11 @@ export class OutboxDispatcherService {
     }
 
     const eventId = nextEvent.id;
-    let event: ClaimSubmittedEvent;
+    let event: ClaimSubmittedEvent | AssessmentOverdueEvent;
     try {
-      event = toClaimSubmittedEvent(nextEvent);
+      if (nextEvent.eventType === 'assessment.overdue')
+        event = toAssessmentOverdueEvent(nextEvent);
+      else event = toClaimSubmittedEvent(nextEvent);
     } catch (error) {
       if (!(error instanceof BadRequestException)) throw error;
 

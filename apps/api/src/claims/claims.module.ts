@@ -11,11 +11,16 @@ export class ClaimsModule {
     returnWindowDays: number,
     callbackSecret?: string,
     deliveryConfiguration?: Readonly<N8nDeliveryConfiguration>,
+    assessmentSlaHours?: number,
   ): DynamicModule {
     return {
       module: ClaimsModule,
       imports: [
-        AutomationModule.register(callbackSecret, deliveryConfiguration),
+        AutomationModule.register(
+          callbackSecret,
+          deliveryConfiguration,
+          assessmentSlaHours,
+        ),
       ],
       controllers: [ClaimsController],
       providers: [

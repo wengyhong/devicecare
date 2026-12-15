@@ -25,7 +25,10 @@ describe('Automation callback HTTP boundary through AppModule', () => {
   };
   const processSubmission =
     jest.fn<NotificationPreviewService['processSubmission']>();
+  const processAssessmentOverdue =
+    jest.fn<NotificationPreviewService['processAssessmentOverdue']>();
   const path = '/api/internal/automation/claim-submitted';
+  const overduePath = '/api/internal/automation/assessment-overdue';
   let app: INestApplication | undefined;
 
   async function start(callbackSecret: string | null = secret) {
@@ -45,7 +48,7 @@ describe('Automation callback HTTP boundary through AppModule', () => {
       .overrideProvider(PrismaService)
       .useValue({})
       .overrideProvider(NotificationPreviewService)
-      .useValue({ processSubmission })
+      .useValue({ processSubmission, processAssessmentOverdue })
       .compile();
     app = module.createNestApplication({ logger: false });
     app.setGlobalPrefix('api');
@@ -55,9 +58,59 @@ describe('Automation callback HTTP boundary through AppModule', () => {
   beforeEach(() => {
     app = undefined;
     processSubmission.mockReset().mockResolvedValue(confirmation);
+    processAssessmentOverdue.mockReset().mockResolvedValue(confirmation);
   });
   afterEach(async () => {
     await app?.close();
+  });
+
+  it('returns the overdue preview confirmation and calls the overdue service with only the event ID', async () => {
+    await start();
+    const response = await request(app!.getHttpServer())
+      .post(overduePath)
+      .set('Authorization', `Bearer ${secret}`)
+      .send({ eventId })
+      .expect(200);
+    expect(response.body).toEqual(confirmation);
+    expect(processAssessmentOverdue).toHaveBeenCalledTimes(1);
+    expect(processAssessmentOverdue).toHaveBeenCalledWith(eventId);
+    expect(processSubmission).not.toHaveBeenCalled();
+  });
+
+  it('rejects an incorrect workflow credential before invoking the overdue service', async () => {
+    await start();
+    await request(app!.getHttpServer())
+      .post(overduePath)
+      .set('Authorization', `Bearer ${'b'.repeat(64)}`)
+      .send({ eventId })
+      .expect(401);
+    expect(processAssessmentOverdue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { eventId: 'invalid' },
+    { eventId, deadlineAt: '2026-12-15T00:00:00Z' },
+  ])('rejects invalid or over-specified overdue requests %#', async (body) => {
+    await start();
+    await request(app!.getHttpServer())
+      .post(overduePath)
+      .set('Authorization', `Bearer ${secret}`)
+      .send(body)
+      .expect(400);
+    expect(processAssessmentOverdue).not.toHaveBeenCalled();
+  });
+
+  it('preserves a 404 when the overdue event is missing', async () => {
+    await start();
+    processAssessmentOverdue.mockRejectedValue(
+      new NotFoundException('Automation event not found'),
+    );
+    const response = await request(app!.getHttpServer())
+      .post(overduePath)
+      .set('Authorization', `Bearer ${secret}`)
+      .send({ eventId })
+      .expect(404);
+    expect(response.body).not.toHaveProperty('notificationId');
   });
 
   it('returns 200 and the service confirmation after authenticating and validating the event reference', async () => {

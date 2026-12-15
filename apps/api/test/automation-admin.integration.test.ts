@@ -153,6 +153,69 @@ describe('Admin event list with PostgreSQL', () => {
     await prisma?.$disconnect();
   });
 
+  describe('Notification preview inbox', () => {
+    it('paginates newest first with a stable tie-break and returns the related claim ID', async () => {
+      const ids = Array.from({ length: 4 }, () => randomUUID()).sort();
+      const previews = ids.map((id, index) => ({
+        id,
+        eventId: expectedFailedIds[index],
+        title: `Fictional preview ${index + 1}`,
+        body: 'Fictional claim acknowledgement',
+        createdAt: index === 0 ? newerTime : createdAt,
+      }));
+      await prisma.notificationPreview.createMany({ data: previews });
+      const events = await prisma.outboxEvent.findMany({
+        where: { id: { in: expectedFailedIds } },
+        select: { id: true, claimId: true },
+      });
+      const claimByEvent = new Map(
+        events.map(({ id, claimId }) => [id, claimId]),
+      );
+      const expected = [0, 3, 2, 1].map((index) => ({
+        ...previews[index],
+        event: { claimId: claimByEvent.get(previews[index].eventId) },
+      }));
+
+      await expect(
+        service.listNotificationPreviews({ page: 1, pageSize: 2 }, admin),
+      ).resolves.toEqual({
+        items: expected.slice(0, 2),
+        total: 4,
+        page: 1,
+        pageSize: 2,
+      });
+      await expect(
+        service.listNotificationPreviews({ page: 2, pageSize: 2 }, admin),
+      ).resolves.toEqual({
+        items: expected.slice(2),
+        total: 4,
+        page: 2,
+        pageSize: 2,
+      });
+      await expect(
+        service.listNotificationPreviews({ page: 3, pageSize: 2 }, admin),
+      ).resolves.toEqual({
+        items: [],
+        total: 4,
+        page: 3,
+        pageSize: 2,
+      });
+    });
+
+    it.each([
+      StaffRole.STORE_STAFF,
+      StaffRole.WAREHOUSE_STAFF,
+      StaffRole.SUPPORT_STAFF,
+    ])('denies inbox access to %s', async (role) => {
+      await expect(
+        service.listNotificationPreviews(
+          { page: 1, pageSize: 20 },
+          { ...admin, role },
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+    });
+  });
+
   describe('Manual retry transaction', () => {
     it.each([2, 5, 6])(
       'requeues failed attempt %s with exactly one additional allowance and an audit record',
