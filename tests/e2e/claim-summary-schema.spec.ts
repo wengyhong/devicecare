@@ -1,6 +1,6 @@
 import { test, expect } from './helpers/auth-mock.js';
 
-test('accepts labelled mock summaries and rejects invalid output', async ({
+test('accepts labelled mock and Gemini summaries and rejects invalid output', async ({
   page,
 }) => {
   await page.goto('/');
@@ -14,6 +14,7 @@ test('accepts labelled mock summaries and rejects invalid output', async ({
     };
     const values = [
       { mode: 'mock', summary },
+      { mode: 'gemini', summary },
       {
         mode: 'mock',
         summary: { ...summary, outstandingAction: ' Await assessment. ' },
@@ -36,6 +37,14 @@ test('accepts labelled mock summaries and rejects invalid output', async ({
   expect(results).toEqual([
     {
       mode: 'mock',
+      summary: {
+        overview: 'Mock summary.',
+        keyEvents: [],
+        outstandingAction: null,
+      },
+    },
+    {
+      mode: 'gemini',
       summary: {
         overview: 'Mock summary.',
         keyEvents: [],

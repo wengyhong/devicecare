@@ -85,7 +85,10 @@ function ClaimSummaryContent({ claimId, accessToken }: Props) {
       {errorMessage && <p role="alert">{errorMessage}</p>}
       {data && (
         <>
-          <p role="status">Mock AI summary — review against the claim record</p>
+          <p role="status">
+            {data.mode === 'mock' ? 'Mock AI summary' : 'AI-generated summary'}
+            {' — review against the claim record'}
+          </p>
           <p className="break-words">{data.summary.overview}</p>
           {data.summary.keyEvents.length > 0 && (
             <ul className="list-disc space-y-1 pl-5">

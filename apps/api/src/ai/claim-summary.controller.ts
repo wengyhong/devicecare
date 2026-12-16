@@ -1,6 +1,7 @@
 import {
   Controller,
   HttpCode,
+  Inject,
   Param,
   ParseUUIDPipe,
   Post,
@@ -11,11 +12,16 @@ import {
 import { StaffAuthGuard } from '../auth/staff-auth.guard.js';
 import type { StaffRequest } from '../auth/staff-request.js';
 import { ClaimSummaryService } from './claim-summary.service.js';
+import { AI_CONFIGURATION, AiConfiguration } from './ai-configuration.js';
 
 @Controller('claims')
 @UseGuards(StaffAuthGuard)
 export class ClaimSummaryController {
-  constructor(private readonly summaryService: ClaimSummaryService) {}
+  constructor(
+    private readonly summaryService: ClaimSummaryService,
+    @Inject(AI_CONFIGURATION)
+    private readonly configuration: AiConfiguration,
+  ) {}
 
   @Post(':id/summary')
   @HttpCode(200)
@@ -26,6 +32,6 @@ export class ClaimSummaryController {
     if (!request.staff) throw new UnauthorizedException();
 
     const summary = await this.summaryService.generate(claimId, request.staff);
-    return { mode: 'mock' as const, summary };
+    return { mode: this.configuration.mode, summary };
   }
 }

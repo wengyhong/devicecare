@@ -29,9 +29,69 @@ import { OutboxDispatcherService } from '../src/automation/outbox-dispatcher.ser
 import { N8NWebhookClient } from '../src/automation/n8n-webhook-client.js';
 import { OutboxWorkerService } from '../src/automation/outbox-worker.service.js';
 import { AutomationAdminService } from '../src/automation/automation-admin.service.js';
+import { AI_CONFIGURATION } from '../src/ai/ai-configuration.js';
 import { OverdueAssessmentScanService } from '../src/automation/overdue-assessment-scan.service.js';
 
 describe('Application startup configuration', () => {
+  it('registers explicit Gemini configuration through AppModule', async () => {
+    const configuration = {
+      mode: 'gemini' as const,
+      apiKey: 'fictional-key',
+      model: 'fictional-model',
+    };
+    const module = await Test.createTestingModule({
+      imports: [
+        AppModule.register(
+          'postgresql://127.0.0.1:55433/devicecare_test',
+          'https://exampleproject.supabase.co',
+          14,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          configuration,
+        ),
+      ],
+    })
+      .overrideProvider(PrismaService)
+      .useValue({})
+      .compile();
+    try {
+      expect(module.get(AI_CONFIGURATION)).toEqual(configuration);
+    } finally {
+      await module.close();
+    }
+  });
+
+  it('passes validated Gemini settings from createApp to AppModule', async () => {
+    const environment = readEnvironment({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://127.0.0.1:55433/devicecare_test',
+      SUPABASE_URL: 'https://exampleproject.supabase.co',
+      AI_MODE: 'gemini',
+      GEMINI_API_KEY: 'fictional-key',
+      AI_MODEL: 'fictional-model',
+    });
+    const app = {
+      setGlobalPrefix: jest.fn(),
+      enableCors: jest.fn(),
+      enableShutdownHooks: jest.fn(),
+    } as unknown as INestApplication;
+    const create = jest.spyOn(NestFactory, 'create').mockResolvedValue(app);
+    const register = jest.spyOn(AppModule, 'register');
+    try {
+      await createApp(environment);
+      expect(register.mock.calls[0][8]).toEqual({
+        mode: 'gemini',
+        apiKey: 'fictional-key',
+        model: 'fictional-model',
+      });
+    } finally {
+      register.mockRestore();
+      create.mockRestore();
+    }
+  });
   it.each([
     undefined,
     {
@@ -510,6 +570,7 @@ describe('Application startup configuration', () => {
           environment.ASSESSMENT_SLA_HOURS,
           environment.AUTOMATION_CALLBACK_SECRET,
           deliveryConfiguration,
+          { mode: 'mock' },
         );
       } finally {
         register.mockRestore();

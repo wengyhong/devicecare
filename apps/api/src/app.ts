@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
+import { getAiConfiguration } from './ai/get-ai-configuration.js';
 import type { Environment } from './config.js';
 import { N8nDeliveryConfiguration } from './automation/automation-policy.js';
 
@@ -36,6 +37,7 @@ export async function createApp(environment: Environment) {
           environment.ASSESSMENT_SLA_HOURS,
           environment.AUTOMATION_CALLBACK_SECRET,
           deliveryConfiguration,
+          getAiConfiguration(environment),
         )
       : AppModule;
   const app = await NestFactory.create(rootModule, {

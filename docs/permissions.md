@@ -55,24 +55,35 @@ The development project's **Enable Data API** setting was confirmed disabled in 
 
 ## Role matrix
 
-Each staff profile has one application role initially. A role permits an operation only within the scope shown below. The core device/claim operations, including decision recording and action completion, enforce these rules. Customer reply preparation and staff-management operations remain future work.
+Each staff profile has one application role initially. A role permits an operation only within the scope shown below. The core device/claim operations, including decision recording and action completion, and AI summary/reply operations enforce these rules. Staff-management operations remain future work.
 
-| Operation                                         | Store staff     | Warehouse staff | Support staff   | Admin      |
-| ------------------------------------------------- | --------------- | --------------- | --------------- | ---------- |
-| Register devices and purchases                    | Assigned stores | No              | No              | All stores |
-| Look up devices and purchases by serial           | Assigned stores | No              | No              | All stores |
-| Submit claims                                     | Assigned stores | No              | No              | All stores |
-| View claims and history                           | Assigned stores | Assigned claims | Assigned stores | All claims |
-| List eligible warehouse assessors                 | No              | No              | No              | Yes        |
-| Assign or reassign warehouse assessor             | No              | No              | No              | All claims |
-| Begin assessment                                  | No              | Assigned claims | No              | No         |
-| Complete assessment                               | No              | Assigned claims | No              | No         |
-| Record repair, replacement, or rejection decision | No              | No              | No              | All claims |
-| Record action completion and resolve              | No              | Assigned claims | No              | All claims |
-| Prepare customer reply drafts                     | No              | No              | Assigned stores | All claims |
-| Manage staff roles and store assignments          | No              | No              | No              | Yes        |
+| Operation                                              | Store staff     | Warehouse staff | Support staff   | Admin      |
+| ------------------------------------------------------ | --------------- | --------------- | --------------- | ---------- |
+| Register devices and purchases                         | Assigned stores | No              | No              | All stores |
+| Look up devices and purchases by serial                | Assigned stores | No              | No              | All stores |
+| Submit claims                                          | Assigned stores | No              | No              | All stores |
+| View claims and history                                | Assigned stores | Assigned claims | Assigned stores | All claims |
+| Generate claim summaries                               | Assigned stores | Assigned claims | Assigned stores | All claims |
+| List eligible warehouse assessors                      | No              | No              | No              | Yes        |
+| Assign or reassign warehouse assessor                  | No              | No              | No              | All claims |
+| Begin assessment                                       | No              | Assigned claims | No              | No         |
+| Complete assessment                                    | No              | Assigned claims | No              | No         |
+| Record repair, replacement, or rejection decision      | No              | No              | No              | All claims |
+| Record action completion and resolve                   | No              | Assigned claims | No              | All claims |
+| Generate, view, edit, and review customer reply drafts | No              | No              | Assigned stores | All claims |
+| Manage staff roles and store assignments               | No              | No              | No              | Yes        |
 
 Admins manage assessment assignment but cannot act as warehouse assessors under this single-role baseline. Warehouse staff must be assigned the claim to begin or complete its assessment. An assignment target must be an eligible warehouse staff profile; assigning a claim does not grant its recipient a different role.
+
+## AI permissions
+
+Summary generation follows the claim read scope. Reply generation, reads, edits, and human review require active Support staff within assigned stores or Admin across claims. Store and Warehouse staff cannot perform draft operations. NestJS enforces these permissions; frontend visibility does not establish authority.
+
+The server derives facts, policy, roles, assignments, generation metadata, and reviewer identity from verified access and server-owned sources. Provider keys stay in NestJS. Missing and inaccessible claims/drafts return 404 within a permitted operation; a role without draft permission receives 403. Nested draft operations match both claim and draft IDs.
+
+Editing/review require the inspected draft version and a current source claim version. Editing clears approval. Review records the current staff ID/time and increments the draft version without changing the claim or sending a message. Multiple drafts may be reviewed independently, but outdated drafts require regeneration before editing or review. Conflicting or repeated reviews are rejected rather than approving unseen content.
+
+See [AI behaviour and evidence](ai-assistance.md) and the [Milestone 8 checkpoint](milestone-8.md) for API/database tests and local live checks. AI does not decide eligibility, select outcomes, or exercise staff authority autonomously. Administrative staff management/provisioning remains outside this feature.
 
 ## Automation permissions
 

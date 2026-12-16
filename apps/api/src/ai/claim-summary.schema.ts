@@ -7,3 +7,7 @@ export const claimSummarySchema = z.strictObject({
 });
 
 export type ClaimSummary = z.infer<typeof claimSummarySchema>;
+
+export const claimSummaryJsonSchema = z.toJSONSchema(claimSummarySchema, {
+  target: 'draft-07',
+});

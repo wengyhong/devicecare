@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AiModule } from './ai/ai.module.js';
+import type { AiConfiguration } from './ai/ai-configuration.js';
 import type { DynamicModule } from '@nestjs/common';
 import { HealthController } from './health/health.controller.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -23,6 +24,7 @@ export class AppModule {
     assessmentSlaHours: number = 48,
     callbackSecret?: string,
     deliveryConfiguration?: Readonly<N8nDeliveryConfiguration>,
+    aiConfiguration: AiConfiguration = { mode: 'mock' },
   ): DynamicModule {
     return {
       module: AppModule,
@@ -38,7 +40,7 @@ export class AppModule {
         ),
         AttachmentModule.register(supabaseUrl, storageSecretKey, storageBucket),
         DashboardModule.register(assessmentSlaHours),
-        AiModule,
+        AiModule.register(aiConfiguration),
       ],
     };
   }

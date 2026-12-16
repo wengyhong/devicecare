@@ -190,6 +190,12 @@ export type MockServices = {
   getClaims: Handler;
   getClaimDetails: Handler;
   getClaimHistory: Handler;
+  getReplyDrafts: Handler;
+  replyDraftListCalls: {
+    url: string;
+    authorization: string | undefined;
+    method: string;
+  }[];
   getClaimAttachments: Handler;
   uploadClaimPhoto: Handler;
   photoUploadCalls: {
@@ -379,6 +385,8 @@ export const test = base.extend<{ services: MockServices }>({
         getClaimHistory: (route) =>
           route.fulfill({ json: fictionalClaimHistory }),
         claimHistoryCalls: [],
+        getReplyDrafts: (route) => route.fulfill({ json: [] }),
+        replyDraftListCalls: [],
         getClaimAttachments: (route) => route.fulfill({ json: [] }),
         uploadClaimPhoto: (route) => route.fulfill({ status: 503 }),
         photoUploadCalls: [],
@@ -641,6 +649,19 @@ export const test = base.extend<{ services: MockServices }>({
             method: request.method(),
           });
           await services.getPhotoAccessUrl(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          /^\/api\/claims\/[^/]+\/reply-drafts$/.test(url.pathname) &&
+          request.method() === 'GET'
+        ) {
+          services.replyDraftListCalls.push({
+            url: request.url(),
+            authorization: request.headers().authorization,
+            method: request.method(),
+          });
+          await services.getReplyDrafts(route);
           return;
         }
         if (

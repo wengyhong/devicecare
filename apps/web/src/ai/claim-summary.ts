@@ -7,7 +7,7 @@ export const claimSummarySchema = z.strictObject({
 });
 
 export const claimSummaryResponseSchema = z.object({
-  mode: z.literal('mock'),
+  mode: z.literal(['mock', 'gemini']),
   summary: claimSummarySchema,
 });
 

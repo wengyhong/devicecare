@@ -54,6 +54,20 @@ test('generates only on click, renders a labelled summary and supports regenerat
   await expect(page.getByLabel('Form submits')).toHaveText('0');
 });
 
+test('labels Gemini output as AI-generated and retains the review reminder', async ({
+  page,
+}) => {
+  await page.route(endpoint, (route) =>
+    route.fulfill({ json: { ...data, mode: 'gemini' } }),
+  );
+  await page.goto('/');
+  const panel = page.getByRole('region', { name: 'Claim summary' });
+  await panel.getByRole('button', { name: 'Generate summary' }).click();
+  await expect(panel.getByRole('status')).toHaveText(
+    'AI-generated summary — review against the claim record',
+  );
+});
+
 for (const [status, message] of [
   [400, 'The claim ID is invalid.'],
   [
@@ -63,6 +77,7 @@ for (const [status, message] of [
   [403, 'You do not have permission to generate this summary.'],
   [404, 'No claim was found in your permitted scope.'],
   [503, 'Unable to generate the claim summary. Please try again.'],
+  [502, 'Unable to generate the claim summary. Please try again.'],
 ] as const) {
   test(`reports HTTP ${status} and permits recovery`, async ({ page }) => {
     let failed = true;

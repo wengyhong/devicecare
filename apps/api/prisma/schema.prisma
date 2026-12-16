@@ -38,6 +38,8 @@ model StaffProfile{
   claimHistory ClaimHistory[]
   attachments Attachment[]
   retryRequests OutboxRetryRequest[]
+  generatedReplyDrafts ReplyDraft[] @relation("GeneratedReplyDrafts")
+  reviewedReplyDrafts ReplyDraft[] @relation("ReviewedReplyDrafts")
 }
 
 model StaffStoreAssignment{
@@ -116,6 +118,7 @@ model Claim{
   history ClaimHistory[]
 attachments Attachment[]
 outboxEvents OutboxEvent[]
+  replyDrafts ReplyDraft[]
   @@index([purchaseRecordId])
   @@index([submittedById])
   @@index([assignedAssessorId])
@@ -286,6 +289,42 @@ model NotificationPreview {
   event OutboxEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
 
   @@index([createdAt, id])
+}
+
+enum ReplyDraftReviewStatus {
+  PENDING_REVIEW
+  REVIEWED
+}
+
+model ReplyDraft {
+  id              String @id @default(uuid()) @db.Uuid
+  claimId         String @db.Uuid
+  generatedById   String @db.Uuid
+  reviewedById    String? @db.Uuid
+
+  subject         String @db.VarChar(200)
+  body            String @db.VarChar(6000)
+  references      Json
+  reviewStatus    ReplyDraftReviewStatus @default(PENDING_REVIEW)
+
+  claimVersion    Int
+  version         Int @default(1)
+  mode            String @db.VarChar(10)
+  providerModel   String? @db.VarChar(100)
+  promptVersion   String @db.VarChar(100)
+  policyVersion   String @db.VarChar(100)
+
+  reviewedAt      DateTime? @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  claim       Claim @relation(fields: [claimId], references: [id], onDelete: Restrict)
+  generatedBy StaffProfile @relation("GeneratedReplyDrafts", fields: [generatedById], references: [id], onDelete: Restrict)
+  reviewedBy  StaffProfile? @relation("ReviewedReplyDrafts", fields: [reviewedById], references: [id], onDelete: Restrict)
+
+  @@index([claimId, createdAt, id])
+  @@index([generatedById])
+  @@index([reviewedById])
 }
 
 model OutboxRetryRequest {
