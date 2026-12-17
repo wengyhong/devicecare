@@ -46,7 +46,7 @@ test('loads authenticated previews, navigates and refreshes pages, then opens th
       },
     });
   };
-  await signIn(page);
+  await signIn(page, '/automation/previews');
   const panel = inbox(page);
   await expect(panel.getByText('Preview page 1')).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Previous' })).toBeDisabled();
@@ -75,8 +75,10 @@ test('keeps the inbox hidden and makes no inbox request for store staff', async 
     calls++;
     return route.fulfill({ status: 403 });
   };
-  await signIn(page);
-  await expect(page.getByText('Role: STORE_STAFF')).toBeVisible();
+  await signIn(page, '/automation/previews');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Your staff role does not have access to this screen.',
+  );
   await expect(inbox(page)).toHaveCount(0);
   expect(calls).toBe(0);
 });
@@ -94,7 +96,7 @@ test('rejects malformed responses and recovers to an empty inbox on refresh', as
         pageSize: 20,
       },
     });
-  await signIn(page);
+  await signIn(page, '/automation/previews');
   const panel = inbox(page);
   await expect(panel.getByRole('alert')).toHaveText(
     'Unable to load notification previews. Please try again.',
@@ -113,7 +115,7 @@ test('shows the permission error if the API denies an inbox request', async ({
   services,
 }) => {
   services.getNotificationPreviews = (route) => route.fulfill({ status: 403 });
-  await signIn(page);
+  await signIn(page, '/automation/previews');
   await expect(inbox(page).getByRole('alert')).toHaveText(
     'Admin access is required to view notification previews.',
   );

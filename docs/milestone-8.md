@@ -8,9 +8,17 @@ Staff can generate scoped claim summaries. Authorised Support staff and Admin ca
 
 The selected model is `gemini-3.1-flash-lite`, using the pinned `@google/genai` SDK. The current prompts are `claim-summary-v3` and `reply-draft-v3`; reply generation receives the fictional excerpt `devicecare-sample-v1`. See [AI setup, behaviour, and evaluation](ai-assistance.md) for details.
 
-Summaries are transient. Drafts retain current content, structured references, generating staff ID, mode/model/prompt/policy metadata, source claim version, draft version, current review attribution, and timestamps. Multiple drafts for a claim can be reviewed independently. There is no selected final reply or message-delivery operation.
+Summaries are transient. Reply generation now produces a temporary preview, and staff explicitly select Save draft to persist it. Saved drafts retain current content, structured references, generating staff ID, mode/model/prompt/policy metadata, source claim version, draft version, current review attribution, and timestamps. Multiple drafts for a claim can be reviewed independently. There is no selected final reply or message-delivery operation.
 
 ## Business and permission boundaries
+
+### Frontend follow-up: draft deletion and history cards (17 December 2026)
+
+Saved drafts now have a Delete draft action with an irreversible-action confirmation. Admin and scoped Support staff can delete pending, reviewed or outdated drafts. The API checks the inspected draft version, removes content transactionally, and keeps a minimal deletion receipt to prevent replayed Save requests from recreating it. The migration was applied to local development and isolated test databases; deployed database changes and live-provider testing were not part of this follow-up. See [draft lifecycle details](ai-assistance.md#review-lifecycle).
+
+Claim history now uses timeline cards with action icons, timestamps, actor attribution, status badges and expandable changes with readable field labels. Newest-first ordering and audit data are preserved. Long values were checked at 375px and 1280px.
+
+Verification passed: 122 targeted backend unit/HTTP/startup checks, 92 isolated PostgreSQL draft checks, and 52 browser checks for deletion, saved drafts, claim-screen integration and history. Five clipboard checks also passed in the preceding browser run. Both builds, lint, formatting and whitespace checks passed. The existing main-bundle size advisory remains.
 
 - Summary access follows claim read scope. Draft operations require active Support staff within assigned stores or Admin across claims. NestJS enforces access on every operation; frontend visibility is a convenience.
 - New drafts start as `PENDING_REVIEW`. Human review checks the inspected draft version, records the verified staff ID and server time, and increments the draft version.

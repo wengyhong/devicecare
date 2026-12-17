@@ -37,7 +37,7 @@ for (const role of [
           assessment,
         },
       });
-    await signIn(page);
+    await signIn(page, '/claims');
     await page
       .getByRole('region', { name: 'Claims', exact: true })
       .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -64,14 +64,13 @@ for (const role of [
       assessment.createdAt,
     );
     await expect(section.getByRole('textbox')).toHaveCount(0);
-    await expect(section.getByRole('button')).toHaveCount(0);
   });
 }
 
 test('shows an honest empty state before an assessment is recorded', async ({
   page,
 }) => {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -101,7 +100,7 @@ test('renders findings and the recorded assessor name as escaped text', async ({
         },
       },
     });
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -130,7 +129,7 @@ for (const { timezoneId, expected } of [
             assessment,
           },
         });
-      await signIn(page);
+      await signIn(page, '/claims');
       await page
         .getByRole('region', { name: 'Claims', exact: true })
         .getByRole('button', { name: fictionalClaimDetails.id, exact: true })

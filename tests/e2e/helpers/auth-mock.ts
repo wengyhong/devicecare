@@ -745,10 +745,10 @@ export const test = base.extend<{ services: MockServices }>({
 
 export { expect };
 export function authPanel(page: Page) {
-  return page.getByRole('region', { name: 'Staff authentication' });
+  return page.locator('section[aria-label="Staff authentication"]');
 }
-export async function signIn(page: Page) {
-  await page.goto('/');
+export async function signIn(page: Page, destination = '/') {
+  await page.goto(destination);
   await page.getByLabel('Email', { exact: true }).fill(fictionalEmail);
   await page.getByLabel('Password', { exact: true }).fill(fictionalPassword);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();

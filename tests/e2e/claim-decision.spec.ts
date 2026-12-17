@@ -33,7 +33,9 @@ function details(page: Page) {
   return page.getByRole('region', { name: 'Claim details', exact: true });
 }
 function form(page: Page) {
-  return details(page).getByRole('form', { name: 'Record claim decision' });
+  return details(page)
+    .getByRole('region', { name: 'Next action', exact: true })
+    .getByRole('form', { name: 'Record claim decision' });
 }
 function submit(page: Page) {
   return form(page).getByRole('button', {
@@ -42,7 +44,7 @@ function submit(page: Page) {
   });
 }
 async function open(page: Page) {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: claim.id, exact: true })
@@ -139,6 +141,50 @@ function successfulDecision(services: MockServices, outcome: Outcome) {
   };
 }
 
+for (const width of [375, 1280]) {
+  test(`record decision belongs to the next-action panel and fits ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page);
+    const nextAction = details(page).getByRole('region', {
+      name: 'Next action',
+      exact: true,
+    });
+    const decision = details(page).getByRole('region', {
+      name: 'Decision',
+      exact: true,
+    });
+    await expect(
+      nextAction.getByRole('form', { name: 'Record claim decision' }),
+    ).toBeVisible();
+    await expect(decision.getByRole('form')).toHaveCount(0);
+    await form(page)
+      .getByLabel('Outcome', { exact: true })
+      .selectOption('REJECTION');
+    const title = (await nextAction
+      .getByRole('heading', { name: 'Next action', exact: true })
+      .boundingBox())!;
+    const action = (await form(page).boundingBox())!;
+    const section = (await nextAction.boundingBox())!;
+    expect(action.width).toBeLessThanOrEqual(768);
+    if (width === 1280) expect(action.width).toBeGreaterThan(640);
+    expect(action.x + action.width / 2).toBeCloseTo(
+      section.x + section.width / 2,
+      0,
+    );
+    expect(action.y).toBeGreaterThan(title.y + title.height + 16);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await nextAction.screenshot({
+      path: testInfo.outputPath(`next-action-${width}.png`),
+    });
+  });
+}
+
 for (const outcome of ['REPAIR', 'REPLACEMENT', 'REJECTION'] as const) {
   test(`records ${outcome} and reloads status, latest history and the claim list`, async ({
     page,
@@ -168,7 +214,9 @@ for (const outcome of ['REPAIR', 'REPLACEMENT', 'REJECTION'] as const) {
     const label = outcome === 'REJECTION' ? 'Resolved' : 'Action in progress';
     await expect(
       details(page)
-        .locator(':scope > dl')
+        .locator('dt')
+        .filter({ hasText: /^Status$/ })
+        .locator('..')
         .getByRole('definition')
         .filter({ hasText: new RegExp(`^${label}$`) }),
     ).toBeVisible();
@@ -179,10 +227,15 @@ for (const outcome of ['REPAIR', 'REPLACEMENT', 'REJECTION'] as const) {
         exact: true,
       }),
     ).toBeVisible();
+    await page.getByRole('link', { name: 'Claims', exact: true }).click();
     await expect(
       page
         .getByRole('region', { name: 'Claims', exact: true })
         .getByRole('cell', { name: label, exact: true }),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(
+      details(page).getByRole('region', { name: 'Decision', exact: true }),
     ).toBeVisible();
     expect(services.decisionCalls).toEqual([
       {
@@ -202,8 +255,7 @@ for (const outcome of ['REPAIR', 'REPLACEMENT', 'REJECTION'] as const) {
     if (outcome === 'REJECTION') {
       await expect(
         details(page)
-          .locator(':scope > dl')
-          .getByRole('term')
+          .locator('dt')
           .filter({ hasText: /^Resolved$/ })
           .locator('..')
           .locator('time'),
@@ -215,12 +267,12 @@ for (const outcome of ['REPAIR', 'REPLACEMENT', 'REJECTION'] as const) {
   });
 }
 
-test('removes the decided claim from a Decision Pending filter while keeping refreshed details open', async ({
+test('removes the decided claim from a Decision Pending filter after returning to the filtered list', async ({
   page,
   services,
 }) => {
   successfulDecision(services, 'REJECTION');
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByLabel('Claim status', { exact: true })
     .selectOption('DECISION_PENDING');
@@ -234,11 +286,23 @@ test('removes the decided claim from a Decision Pending filter while keeping ref
   await form(page).getByLabel('Rejection reason', { exact: true }).fill(reason);
   await submit(page).click();
   await expect(
+    details(page)
+      .locator('dt')
+      .filter({ hasText: /^Status$/ })
+      .locator('..'),
+  ).toBeVisible();
+  await details(page)
+    .getByRole('button', { name: 'Back from claim details' })
+    .click();
+  await expect(
     page.getByText('No claims found.', { exact: true }),
   ).toBeVisible();
+  await page.goBack();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .locator('dt')
+      .filter({ hasText: /^Status$/ })
+      .locator('..')
       .getByRole('definition')
       .filter({ hasText: /^Resolved$/ }),
   ).toBeVisible();
@@ -252,7 +316,12 @@ for (const role of ['STORE_STAFF', 'WAREHOUSE_STAFF', 'SUPPORT_STAFF']) {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page)
+        .locator('dt')
+        .filter({ hasText: /^Status$/ })
+        .locator('..'),
+    ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
     expect(services.decisionCalls).toEqual([]);
   });
@@ -270,7 +339,12 @@ for (const status of [
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...claim, status } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page)
+        .locator('dt')
+        .filter({ hasText: /^Status$/ })
+        .locator('..'),
+    ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
     expect(services.decisionCalls).toEqual([]);
   });
@@ -330,7 +404,9 @@ test('discovers a saved decision on manual refresh after losing its response wit
   await details(page).getByRole('button', { name: 'Refresh details' }).click();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .locator('dt')
+      .filter({ hasText: /^Status$/ })
+      .locator('..')
       .getByRole('definition')
       .filter({ hasText: /^Resolved$/ }),
   ).toBeVisible();
@@ -371,7 +447,7 @@ for (const action of ['close', 'sign out']) {
     await expect.poll(() => services.decisionCalls.length).toBe(1);
     if (action === 'close')
       await details(page)
-        .getByRole('button', { name: 'Close details' })
+        .getByRole('button', { name: 'Back from claim details' })
         .click();
     else
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();

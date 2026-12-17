@@ -1,5 +1,6 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import '../../../apps/web/src/styles.css';
 import { ClaimPhotoUploadForm } from '../../../apps/web/src/components/claim-photo-upload-form';
 
 function Harness() {

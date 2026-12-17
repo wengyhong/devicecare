@@ -82,6 +82,11 @@ describe('Application startup configuration', () => {
     const register = jest.spyOn(AppModule, 'register');
     try {
       await createApp(environment);
+      expect(app.enableCors).toHaveBeenCalledWith({
+        origin: environment.WEB_ORIGIN,
+        methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+        allowedHeaders: ['Content-Type', 'Authorization'],
+      });
       expect(register.mock.calls[0][8]).toEqual({
         mode: 'gemini',
         apiKey: 'fictional-key',

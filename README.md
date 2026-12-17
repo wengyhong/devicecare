@@ -427,6 +427,12 @@ Staff can generate scoped claim summaries. Support staff within assigned stores 
 
 The **16 December** [Milestone 8 closing checkpoint](docs/milestone-8.md) records developer-reported backend/database suite passes and local live walkthroughs, the assistant-verified full **1,355-test browser run**, and build/type/lint/format evidence. It also records the shared mock-fixture omission corrected during full-suite verification. See [AI setup and evaluation](docs/ai-assistance.md) for prompt revisions, unsupported wording observed during evaluation, and remaining limits.
 
+## Frontend screens and navigation
+
+The workspace now has separate Overview (`/`), Claims (`/claims`), shared claim details (`/claims/:claimId`), Devices (`/devices`), and Admin Automation (`/automation/events` and `/automation/previews`) screens. Role-aware navigation, direct links, browser history, and URL-based claim filters replace the original single-page collection of panels. The sign-in screen is `/sign-in`; NestJS continues enforcing every protected operation.
+
+See [frontend navigation and verification](docs/frontend-navigation.md) for the screen map, state/refresh behavior, mobile navigation, testing evidence, and the SPA hosting rewrite required for deployed direct links. This frontend interlude precedes Milestone 9.
+
 ## Planned work and limitations
 
 The 8 December Milestone 5 checkpoint passed **1,833 backend tests**, **365 PostgreSQL tests**, and **950 mocked-service browser tests**, plus type checks, builds, and ESLint on rerun. On 9 December, review confirmed that the 200 files reported after running Prettier were identical to committed content: Git's CRLF checkout behaviour conflicted with Prettier's LF output. The root `.gitattributes` now specifies `* text=auto eol=lf`. Formatting, lint, and both workspace type checks passed; the full test suites were not rerun for this line-ending-only follow-up. See the checkpoint for the live-cleanup verification gap and other limits.

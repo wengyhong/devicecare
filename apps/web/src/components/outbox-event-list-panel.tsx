@@ -1,3 +1,4 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { GetOutboxEventsQuery } from '@/automation/get-outbox-events';
@@ -52,7 +53,7 @@ export function OutboxEventListPanel({ accessToken, onSelectClaim }: Props) {
     case 'ready':
       content = (
         <>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted-foreground">
             Showing {result.data.items.length} of {result.data.total} events.
           </p>
           {result.data.items.length === 0 ? (
@@ -81,24 +82,24 @@ export function OutboxEventListPanel({ accessToken, onSelectClaim }: Props) {
       aria-label="Automation events"
       aria-busy={result.status === 'checking'}
     >
-      <h2>Automation events</h2>
-      <p className="text-sm text-slate-600">
+      <div className="flex items-center justify-between gap-3">
+        <h2>Automation events</h2>
+        <RefreshButton
+          label="Refresh events"
+          loading={result.status === 'checking'}
+          disabled={result.status === 'checking'}
+          onClick={() => setRefreshKey((current) => current + 1)}
+        />
+      </div>
+      <p className="text-sm text-muted-foreground">
         Development notification previews only. No customer messages are sent.
       </p>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={result.status === 'checking'}
-        onClick={() => setRefreshKey((current) => current + 1)}
-      >
-        Refresh events
-      </Button>
-      <div className="grid gap-1">
+      <div className="grid max-w-xs gap-1">
         <label htmlFor={statusFilterId}>Event status</label>
         <select
           id={statusFilterId}
           value={query.status ?? 'FAILED'}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+          className="form-control"
           onChange={(event) => {
             const parsed = outboxStatusSchema.safeParse(event.target.value);
             if (!parsed.success) return;

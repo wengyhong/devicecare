@@ -34,11 +34,68 @@ const drafts = (page: Page) =>
   details(page).getByRole('region', { name: 'Customer reply drafts' });
 
 async function openClaim(page: Page) {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
     .click();
+}
+
+for (const role of ['ADMIN', 'SUPPORT_STAFF']) {
+  test(`${role} previews a generated reply from claim details and explicitly saves it`, async ({
+    page,
+    services,
+  }) => {
+    services.staff = (route) =>
+      route.fulfill({ json: { ...fictionalStaff, role } });
+    let saved = false;
+    let saves = 0;
+    let generated = 0;
+    await page.route(`${endpoint}/preview`, (route) => {
+      generated++;
+      expect(route.request().headers().authorization).toBe(
+        `Bearer ${services.session.access_token}`,
+      );
+      return route.fulfill({
+        json: { ...draft, previewToken: 'fictional-preview-token' },
+      });
+    });
+    await page.route(endpoint, (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({ json: saved ? [draft] : [] });
+      saves++;
+      expect(route.request().postDataJSON()).toEqual({
+        previewToken: 'fictional-preview-token',
+      });
+      saved = true;
+      return route.fulfill({
+        status: 201,
+        json: { ...draft, isOutdated: undefined },
+      });
+    });
+    await openClaim(page);
+    await drafts(page)
+      .getByRole('button', { name: 'Generate reply draft', exact: true })
+      .click();
+    const preview = drafts(page).getByRole('article', {
+      name: 'Unsaved reply draft',
+      exact: true,
+    });
+    await expect(preview).toBeVisible();
+    expect(saves).toBe(0);
+    await preview
+      .getByRole('button', { name: 'Save draft', exact: true })
+      .click();
+    await expect(preview).toHaveCount(0);
+    await expect(
+      drafts(page).getByRole('article', { name: draft.subject, exact: true }),
+    ).toBeVisible();
+    await expect(
+      drafts(page).getByText('Pending review', { exact: true }),
+    ).toBeVisible();
+    expect(saves).toBe(1);
+    expect(generated).toBe(1);
+  });
 }
 
 for (const role of ['ADMIN', 'SUPPORT_STAFF']) {
@@ -156,7 +213,9 @@ test('keeps claim details usable when the draft list fails', async ({
   await expect(details(page)).toContainText(
     fictionalClaimDetails.purchase.device.serialNumber,
   );
-  await details(page).getByRole('button', { name: 'Close details' }).click();
+  await details(page)
+    .getByRole('button', { name: 'Back from claim details' })
+    .click();
   await expect(details(page)).toHaveCount(0);
 });
 
@@ -260,6 +319,6 @@ for (const role of ['ADMIN', 'SUPPORT_STAFF']) {
     ).toHaveCount(0);
     await expect(
       drafts(page).getByText('Reply marked as reviewed. No message was sent.'),
-    ).toBeVisible();
+    ).toHaveCount(0);
   });
 }

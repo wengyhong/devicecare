@@ -28,7 +28,7 @@ function beginButton(page: Page) {
   });
 }
 async function open(page: Page) {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: claim.id, exact: true })
@@ -118,7 +118,7 @@ test('starts the assigned claim and refreshes details, history and the work queu
   await beginButton(page).click();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByText('Assessment', { exact: true }),
   ).toBeVisible();
   await expect(
@@ -128,10 +128,15 @@ test('starts the assigned claim and refreshes details, history and the work queu
     }),
   ).toBeVisible();
   await expect(beginButton(page)).toHaveCount(0);
+  await page.getByRole('link', { name: 'Claims', exact: true }).click();
   await expect(
     page
       .getByRole('region', { name: 'Claims', exact: true })
       .getByRole('cell', { name: 'Assessment', exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(
+    details(page).getByRole('group', { name: 'Claim facts', exact: true }),
   ).toBeVisible();
   expect(services.assessmentStartCalls).toEqual([
     {
@@ -147,12 +152,12 @@ test('starts the assigned claim and refreshes details, history and the work queu
   expect(services.claimListCalls.length).toBeGreaterThan(before.list);
 });
 
-test('removes the started claim from a Submitted-filtered queue while preserving its open details', async ({
+test('removes the started claim from a Submitted-filtered queue after returning to the filtered list', async ({
   page,
   services,
 }) => {
   successfulStart(services);
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByLabel('Claim status', { exact: true })
     .selectOption('SUBMITTED');
@@ -162,11 +167,18 @@ test('removes the started claim from a Submitted-filtered queue while preserving
     .click();
   await beginButton(page).click();
   await expect(
+    details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+  ).toBeVisible();
+  await details(page)
+    .getByRole('button', { name: 'Back from claim details' })
+    .click();
+  await expect(
     page.getByText('No claims found.', { exact: true }),
   ).toBeVisible();
+  await page.goBack();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByText('Assessment', { exact: true }),
   ).toBeVisible();
   expect(services.assessmentStartCalls).toHaveLength(1);
@@ -180,7 +192,9 @@ for (const role of ['ADMIN', 'STORE_STAFF', 'SUPPORT_STAFF']) {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(beginButton(page)).toHaveCount(0);
     expect(services.assessmentStartCalls).toEqual([]);
   });
@@ -198,7 +212,9 @@ for (const status of [
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...claim, status } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(beginButton(page)).toHaveCount(0);
     expect(services.assessmentStartCalls).toEqual([]);
   });
@@ -217,7 +233,9 @@ for (const assignedAssessor of [
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...claim, assignedAssessor } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(beginButton(page)).toHaveCount(0);
   });
 }
@@ -281,13 +299,14 @@ for (const [status, message] of [
   }) => {
     services.beginAssessment = (route) => route.fulfill({ status });
     await open(page);
+    await expect(beginButton(page)).toBeEnabled();
     const before = services.claimDetailCalls.length;
     await beginButton(page).click();
     await expect(details(page).getByRole('alert')).toHaveText(message);
     await expect(beginButton(page)).toBeDisabled();
     await expect(
       details(page)
-        .locator(':scope > dl')
+        .getByRole('group', { name: 'Claim facts', exact: true })
         .getByRole('definition')
         .filter({ hasText: /^Submitted$/ }),
     ).toBeVisible();
@@ -370,7 +389,7 @@ test('discovers a saved transition on refresh after its response was lost', asyn
   await details(page).getByRole('button', { name: 'Refresh details' }).click();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByText('Assessment', { exact: true }),
   ).toBeVisible();
   await expect(beginButton(page)).toHaveCount(0);
@@ -417,6 +436,7 @@ test('ignores an old claim write response after another claim is selected', asyn
   await open(page);
   await beginButton(page).click();
   await expect.poll(() => services.assessmentStartCalls.length).toBe(1);
+  await page.getByRole('link', { name: 'Claims', exact: true }).click();
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: otherId, exact: true })
@@ -464,7 +484,7 @@ for (const action of ['close', 'sign out']) {
     await expect.poll(() => services.assessmentStartCalls.length).toBe(1);
     if (action === 'close')
       await details(page)
-        .getByRole('button', { name: 'Close details' })
+        .getByRole('button', { name: 'Back from claim details' })
         .click();
     else
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();

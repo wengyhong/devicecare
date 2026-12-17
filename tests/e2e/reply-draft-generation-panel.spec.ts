@@ -3,6 +3,22 @@ import { test, expect } from './helpers/auth-mock.js';
 import { fictionalReplyDraft as draft } from './fixtures/reply-draft-data.js';
 
 const endpoint = 'http://127.0.0.1:3002/api/claims/*/reply-drafts';
+const previewEndpoint = `${endpoint}/preview`;
+const preview = { ...draft, previewToken: 'fictional-preview-token' };
+
+const panel = (page: import('@playwright/test').Page) =>
+  page.getByRole('region', { name: 'Customer reply drafts', exact: true });
+const unsaved = (page: import('@playwright/test').Page) =>
+  panel(page).getByRole('article', {
+    name: 'Unsaved reply draft',
+    exact: true,
+  });
+async function generate(page: import('@playwright/test').Page) {
+  await panel(page)
+    .getByRole('button', { name: 'Generate reply draft', exact: true })
+    .click();
+  await expect(unsaved(page)).toBeVisible();
+}
 
 test.beforeEach(async ({ page }) => {
   const path = resolve(
@@ -15,63 +31,111 @@ test.beforeEach(async ({ page }) => {
     }),
   );
   await page.route(endpoint, (route) => route.fulfill({ json: [] }));
+  await page.route(previewEndpoint, (route) =>
+    route.fulfill({ json: preview }),
+  );
 });
 
-test('generates only on click, refreshes the saved list, and leaves the draft pending review', async ({
+test('generation previews without saving, then Save persists the selected preview without another AI request', async ({
   page,
 }) => {
-  let posts = 0;
-  let readsAfterSave = 0;
+  let generated = 0;
+  let saved = false;
+  let writes = 0;
+  let reads = 0;
+  await page.route(previewEndpoint, (route) => {
+    generated++;
+    return route.fulfill({ json: preview });
+  });
   await page.route(endpoint, (route) => {
     if (route.request().method() === 'POST') {
-      posts++;
+      writes++;
+      expect(route.request().postDataJSON()).toEqual({
+        previewToken: preview.previewToken,
+      });
+      expect(route.request().headers().authorization).toBe(
+        'Bearer fictional-drafts-token',
+      );
+      saved = true;
       return route.fulfill({ status: 201, json: draft });
     }
-    if (posts) readsAfterSave++;
+    reads++;
     return route.fulfill({
-      json: posts ? [{ ...draft, isOutdated: false }] : [],
+      json: saved ? [{ ...draft, isOutdated: false }] : [],
     });
   });
   await page.goto('/');
-  const panel = page.getByRole('region', { name: 'Customer reply drafts' });
-  const button = panel.getByRole('button', {
-    name: 'Generate reply draft',
-    exact: true,
-  });
-  await expect(button).toBeEnabled();
-  expect(posts).toBe(0);
-  await button.click();
+  await expect(panel(page).getByText('No reply drafts saved.')).toBeVisible();
+  const before = reads;
+  await generate(page);
+  expect(writes).toBe(0);
+  expect(reads).toBe(before);
   await expect(
-    panel.getByRole('article', { name: draft.subject }),
+    unsaved(page).getByRole('button', { name: 'Copy reply' }),
+  ).toHaveCount(0);
+  await expect(
+    unsaved(page).getByRole('button', { name: 'Mark as reviewed' }),
+  ).toHaveCount(0);
+  await unsaved(page)
+    .getByRole('button', { name: 'Save draft', exact: true })
+    .click();
+  await expect(unsaved(page)).toHaveCount(0);
+  await expect(
+    panel(page).getByRole('article', { name: draft.subject, exact: true }),
   ).toBeVisible();
   await expect(
-    panel.getByText('Pending review', { exact: true }),
+    panel(page).getByText('Pending review', { exact: true }),
   ).toBeVisible();
-  await expect(
-    panel.getByText('Reply draft saved. Review it before use.'),
-  ).toBeVisible();
-  expect(posts).toBe(1);
-  expect(readsAfterSave).toBeGreaterThan(0);
+  expect(writes).toBe(1);
+  expect(generated).toBe(1);
+  expect(reads).toBe(before + 1);
   await expect(page.getByLabel('Form submits')).toHaveText('0');
 });
 
-test('prevents duplicate clicks and refresh while generation is in flight', async ({
+test('discarding a preview makes no write and permits another generation', async ({
   page,
 }) => {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let posts = 0;
-  await page.route(endpoint, async (route) => {
-    if (route.request().method() !== 'POST') return route.fulfill({ json: [] });
-    posts++;
-    await gate;
-    await route.fulfill({ status: 201, json: draft }).catch(() => {});
+  let writes = 0;
+  await page.route(endpoint, (route) => {
+    if (route.request().method() === 'POST') writes++;
+    return route.fulfill({ json: [] });
   });
   await page.goto('/');
-  const panel = page.getByRole('region', { name: 'Customer reply drafts' });
-  const button = panel.getByRole('button', {
+  await generate(page);
+  await unsaved(page)
+    .getByRole('button', { name: 'Discard draft', exact: true })
+    .click();
+  await expect(unsaved(page)).toHaveCount(0);
+  await generate(page);
+  expect(writes).toBe(0);
+});
+
+test('blocks concurrent generation and duplicate save clicks while each request is pending', async ({
+  page,
+}) => {
+  let releasePreview!: () => void;
+  let releaseSave!: () => void;
+  const generating = new Promise<void>((resolve) => {
+    releasePreview = resolve;
+  });
+  const saving = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  let previews = 0;
+  let writes = 0;
+  await page.route(previewEndpoint, async (route) => {
+    previews++;
+    await generating;
+    await route.fulfill({ json: preview });
+  });
+  await page.route(endpoint, async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: [] });
+    writes++;
+    await saving;
+    return route.fulfill({ status: 201, json: draft });
+  });
+  await page.goto('/');
+  const button = panel(page).getByRole('button', {
     name: 'Generate reply draft',
     exact: true,
   });
@@ -80,145 +144,219 @@ test('prevents duplicate clicks and refresh while generation is in flight', asyn
     (node as HTMLButtonElement).click();
     (node as HTMLButtonElement).click();
   });
+  await expect.poll(() => previews).toBe(1);
   await expect(
-    panel.getByRole('button', { name: 'Generating reply draft…', exact: true }),
+    panel(page).getByRole('button', { name: 'Refresh drafts', exact: true }),
   ).toBeDisabled();
-  await expect(
-    panel.getByRole('button', { name: 'Refresh drafts' }),
-  ).toBeDisabled();
-  await expect.poll(() => posts).toBe(1);
-  release();
-  await expect(
-    panel.getByText('Reply draft saved. Review it before use.'),
-  ).toBeVisible();
-  expect(posts).toBe(1);
+  releasePreview();
+  await expect(unsaved(page)).toBeVisible();
+  await unsaved(page)
+    .getByRole('button', { name: 'Save draft', exact: true })
+    .evaluate((node) => {
+      (node as HTMLButtonElement).click();
+      (node as HTMLButtonElement).click();
+    });
+  try {
+    await expect.poll(() => writes).toBe(1);
+    await expect(
+      unsaved(page).getByRole('button', { name: 'Saving draft', exact: false }),
+    ).toBeDisabled();
+    await expect(
+      unsaved(page).getByRole('button', { name: 'Discard draft', exact: true }),
+    ).toBeDisabled();
+    await expect(
+      panel(page).getByRole('button', { name: 'Refresh drafts', exact: true }),
+    ).toBeDisabled();
+  } finally {
+    releaseSave();
+  }
+  await expect(unsaved(page)).toHaveCount(0);
+  expect(previews).toBe(1);
+  expect(writes).toBe(1);
 });
 
-for (const [status, message] of [
-  [400, 'The claim ID is invalid. Refresh drafts before trying again.'],
-  [
-    401,
-    'Your session could not be verified. Please sign out and sign in again.',
-  ],
-  [403, 'You do not have permission to generate reply drafts for this claim.'],
-  [404, 'No claim was found in your permitted scope.'],
-  [
-    409,
-    'The claim changed while generating the reply. Refresh drafts before trying again.',
-  ],
-  [
-    502,
-    'Unable to confirm reply draft creation. Refresh drafts before trying again.',
-  ],
-] as const) {
-  test(`reports generation HTTP ${status} and requires refresh before another attempt`, async ({
+for (const status of [400, 401, 403, 404, 409, 502, 503]) {
+  test(`generation HTTP ${status} leaves no saved draft and can recover after refresh`, async ({
     page,
   }) => {
     let failed = true;
-    let posts = 0;
+    let writes = 0;
+    await page.route(previewEndpoint, (route) =>
+      failed ? route.fulfill({ status }) : route.fulfill({ json: preview }),
+    );
     await page.route(endpoint, (route) => {
-      if (route.request().method() !== 'POST')
-        return route.fulfill({ json: [] });
-      posts++;
-      return failed
-        ? route.fulfill({ status })
-        : route.fulfill({ status: 201, json: draft });
+      if (route.request().method() === 'POST') writes++;
+      return route.fulfill({ json: [] });
     });
     await page.goto('/');
-    const panel = page.getByRole('region', { name: 'Customer reply drafts' });
-    const button = panel.getByRole('button', {
-      name: 'Generate reply draft',
-      exact: true,
-    });
-    await expect(button).toBeEnabled();
-    await button.click();
-    await expect(panel.getByRole('alert')).toHaveText(message);
-    await expect(button).toBeDisabled();
-    expect(posts).toBe(1);
+    await panel(page)
+      .getByRole('button', { name: 'Generate reply draft', exact: true })
+      .click();
+    await expect(panel(page).getByRole('alert')).toBeVisible();
+    await expect(unsaved(page)).toHaveCount(0);
     failed = false;
-    await panel.getByRole('button', { name: 'Refresh drafts' }).click();
-    await expect(button).toBeEnabled();
-    await button.click();
-    await expect(
-      panel.getByText('Reply draft saved. Review it before use.'),
-    ).toBeVisible();
-    expect(posts).toBe(2);
+    await panel(page)
+      .getByRole('button', { name: 'Refresh drafts', exact: true })
+      .click();
+    await generate(page);
+    expect(writes).toBe(0);
   });
 }
 
-test('handles a lost success response by requiring a read before retrying', async ({
+for (const failure of ['network', 'invalid JSON', 'invalid schema']) {
+  test(`generation ${failure} is reported without creating a draft`, async ({
+    page,
+  }) => {
+    await page.route(previewEndpoint, (route) => {
+      if (failure === 'network') return route.abort('failed');
+      if (failure === 'invalid JSON')
+        return route.fulfill({ contentType: 'application/json', body: '{' });
+      return route.fulfill({ json: { ...preview, previewToken: '' } });
+    });
+    await page.goto('/');
+    await panel(page)
+      .getByRole('button', { name: 'Generate reply draft', exact: true })
+      .click();
+    await expect(panel(page).getByRole('alert')).toHaveText(
+      'Unable to generate a reply draft. Please try again.',
+    );
+    await expect(unsaved(page)).toHaveCount(0);
+  });
+}
+
+test('a stale preview can be regenerated directly after a Save conflict', async ({
   page,
 }) => {
-  let saved = false;
-  let posts = 0;
-  await page.route(endpoint, (route) => {
-    if (route.request().method() === 'POST') {
-      saved = true;
-      posts++;
-      return route.abort('failed');
-    }
+  let previews = 0;
+  await page.route(previewEndpoint, (route) => {
+    previews++;
     return route.fulfill({
-      json: saved ? [{ ...draft, isOutdated: false }] : [],
+      json: { ...preview, claimVersion: draft.claimVersion + previews },
     });
   });
-  await page.goto('/');
-  const panel = page.getByRole('region', { name: 'Customer reply drafts' });
-  const button = panel.getByRole('button', {
-    name: 'Generate reply draft',
-    exact: true,
-  });
-  await expect(button).toBeEnabled();
-  await button.click();
-  await expect(panel.getByRole('alert')).toHaveText(
-    'Unable to confirm reply draft creation. Refresh drafts before trying again.',
+  await page.route(endpoint, (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ json: [] })
+      : route.fulfill({ status: 409 }),
   );
-  await expect(button).toBeDisabled();
-  await panel.getByRole('button', { name: 'Refresh drafts' }).click();
-  await expect(
-    panel.getByRole('article', { name: draft.subject }),
-  ).toBeVisible();
-  expect(posts).toBe(1);
+  await page.goto('/');
+  await generate(page);
+  await unsaved(page)
+    .getByRole('button', { name: 'Save draft', exact: true })
+    .click();
+  await expect(panel(page).getByRole('alert')).toContainText(
+    'The claim changed.',
+  );
+  await generate(page);
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  expect(previews).toBe(2);
 });
+
+test('a lost Save response retains the same preview for an idempotent manual retry', async ({
+  page,
+}) => {
+  let writes = 0;
+  const tokens: string[] = [];
+  await page.route(endpoint, (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({
+        json: writes ? [{ ...draft, isOutdated: false }] : [],
+      });
+    writes++;
+    tokens.push(route.request().postDataJSON().previewToken);
+    if (writes === 1) return route.abort('failed');
+    return route.fulfill({ status: 201, json: draft });
+  });
+  await page.goto('/');
+  await generate(page);
+  await unsaved(page)
+    .getByRole('button', { name: 'Save draft', exact: true })
+    .click();
+  await expect(panel(page).getByRole('alert')).toContainText(
+    'Unable to confirm the draft was saved.',
+  );
+  await expect(unsaved(page)).toBeVisible();
+  await unsaved(page)
+    .getByRole('button', { name: 'Save draft', exact: true })
+    .click();
+  await expect(unsaved(page)).toHaveCount(0);
+  await expect(panel(page).getByRole('article')).toHaveCount(1);
+  expect(tokens).toEqual([preview.previewToken, preview.previewToken]);
+});
+
+for (const status of [400, 401, 403, 404, 409, 503]) {
+  test(`Save HTTP ${status} preserves the unsaved preview and allows discarding it`, async ({
+    page,
+  }) => {
+    await page.route(endpoint, (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ json: [] })
+        : route.fulfill({ status }),
+    );
+    await page.goto('/');
+    await generate(page);
+    await unsaved(page)
+      .getByRole('button', { name: 'Save draft', exact: true })
+      .click();
+    await expect(panel(page).getByRole('alert')).toBeVisible();
+    await expect(unsaved(page)).toBeVisible();
+    await unsaved(page)
+      .getByRole('button', { name: 'Discard draft', exact: true })
+      .click();
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  });
+}
 
 for (const action of [
   'Change claim',
   'Change session',
-  'Close drafts',
   'Sign out',
+  'Close drafts',
 ]) {
-  test(`ignores a late generation response after ${action}`, async ({
+  test(`discards an unsaved preview after ${action}`, async ({ page }) => {
+    await page.goto('/');
+    await generate(page);
+    await page.getByRole('button', { name: action, exact: true }).click();
+    await expect(unsaved(page)).toHaveCount(0);
+  });
+}
+
+for (const operation of ['generation', 'saving']) {
+  test(`ignores late ${operation} results after closing the claim`, async ({
     page,
   }) => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    let posts = 0;
-    await page.route(endpoint, async (route) => {
-      if (route.request().method() !== 'POST')
+    const target = operation === 'generation' ? previewEndpoint : endpoint;
+    await page.route(target, async (route) => {
+      if (operation === 'saving' && route.request().method() === 'GET')
         return route.fulfill({ json: [] });
-      posts++;
       await gate;
-      await route.fulfill({ status: 201, json: draft }).catch(() => {});
+      await route
+        .fulfill({
+          status: operation === 'generation' ? 200 : 201,
+          json: operation === 'generation' ? preview : draft,
+        })
+        .catch(() => {});
     });
     await page.goto('/');
-    const panel = page.getByRole('region', { name: 'Customer reply drafts' });
-    const button = panel.getByRole('button', {
-      name: 'Generate reply draft',
-      exact: true,
-    });
-    await expect(button).toBeEnabled();
-    await button.click();
-    await expect.poll(() => posts).toBe(1);
-    await page.getByRole('button', { name: action, exact: true }).click();
+    if (operation === 'saving') {
+      await generate(page);
+      await unsaved(page)
+        .getByRole('button', { name: 'Save draft', exact: true })
+        .click();
+    } else
+      await panel(page)
+        .getByRole('button', { name: 'Generate reply draft', exact: true })
+        .click();
+    await expect(panel(page)).toHaveAttribute('aria-busy', 'true');
+    await page
+      .getByRole('button', { name: 'Close drafts', exact: true })
+      .click();
     release();
-    await expect(
-      page.getByText('Reply draft saved. Review it before use.'),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole('article', { name: draft.subject }),
-    ).toHaveCount(0);
-    if (action === 'Change claim' || action === 'Change session')
-      await expect(button).toBeEnabled();
+    await expect(panel(page)).toHaveCount(0);
   });
 }

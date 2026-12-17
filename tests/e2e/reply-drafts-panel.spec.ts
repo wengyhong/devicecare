@@ -87,6 +87,90 @@ test('renders saved content, review labels and expandable sources in server orde
   await expect(older.getByText('Reviewed', { exact: true })).toHaveCount(0);
 });
 
+for (const width of [375, 1280]) {
+  test(`compact draft layout and full-text expansion work at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    const body = 'Fictional recorded assessment details. '.repeat(20).trim();
+    await page.setViewportSize({ width, height: 900 });
+    await page.route(endpoint, (route) =>
+      route.fulfill({ json: [{ ...draft, body }] }),
+    );
+    await page.goto('/');
+    const panel = page.getByRole('region', {
+      name: 'Customer reply drafts',
+      exact: true,
+    });
+    const article = panel.getByRole('article');
+    await expect(article).toBeVisible();
+    const header = (await panel
+      .getByRole('heading', { name: 'Customer reply drafts', exact: true })
+      .boundingBox())!;
+    const refresh = (await panel
+      .getByRole('button', { name: 'Refresh drafts', exact: true })
+      .boundingBox())!;
+    const panelBounds = (await panel.boundingBox())!;
+    expect(refresh.x + refresh.width).toBeCloseTo(
+      panelBounds.x + panelBounds.width,
+      0,
+    );
+    expect(
+      Math.abs(refresh.y + refresh.height / 2 - header.y - header.height / 2),
+    ).toBeLessThan(2);
+    const generate = (await panel
+      .getByRole('button', { name: 'Generate reply draft', exact: true })
+      .boundingBox())!;
+    expect(generate.width).toBeLessThan(panelBounds.width - 40);
+    expect(generate.x + generate.width / 2).toBeCloseTo(
+      panelBounds.x + panelBounds.width / 2,
+      0,
+    );
+    const text = article.getByText(body, { exact: true });
+    await expect(text).toHaveCSS('-webkit-line-clamp', '3');
+    const collapsedHeight = (await text.boundingBox())!.height;
+    await panel.screenshot({
+      path: testInfo.outputPath(`reply-drafts-${width}.png`),
+    });
+    await article
+      .getByRole('button', { name: 'Read full draft', exact: true })
+      .click();
+    await expect(
+      article.getByRole('button', { name: 'Show less', exact: true }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    expect((await text.boundingBox())!.height).toBeGreaterThan(collapsedHeight);
+    await article
+      .getByRole('button', { name: 'Show less', exact: true })
+      .click();
+    await expect(
+      article.getByRole('button', { name: 'Read full draft', exact: true }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    await article
+      .getByRole('button', { name: 'Edit draft', exact: true })
+      .click();
+    await expect(
+      article.getByRole('form', { name: 'Edit reply draft' }),
+    ).toBeVisible();
+    await expect(article.getByLabel('Reply', { exact: true })).toHaveValue(
+      body,
+    );
+    await expect(
+      article.getByRole('button', { name: 'Read full draft', exact: true }),
+    ).toHaveCount(0);
+    await article
+      .getByRole('button', { name: 'Cancel editing', exact: true })
+      .click();
+    await expect(
+      article.getByRole('button', { name: 'Read full draft', exact: true }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await expect(page.getByLabel('Form submits')).toHaveText('0');
+  });
+}
+
 test('shows empty state and refreshes without submitting its surrounding form', async ({
   page,
 }) => {

@@ -48,13 +48,11 @@ for (const role of ['STORE_STAFF', 'WAREHOUSE_STAFF', 'SUPPORT_STAFF']) {
   }) => {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
-    await signIn(page);
+    await signIn(page, '/automation/events');
     await expect(authPanel(page)).toContainText(`Role: ${role}`);
-    await expect(
-      page
-        .getByRole('region', { name: 'Claims', exact: true })
-        .getByRole('table'),
-    ).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveText(
+      'Your staff role does not have access to this screen.',
+    );
     await expect(panel(page)).toHaveCount(0);
     expect(services.outboxEventListCalls).toEqual([]);
   });
@@ -66,7 +64,7 @@ for (const status of [401, 403, 500]) {
     services,
   }) => {
     services.staff = (route) => route.fulfill({ status });
-    await signIn(page);
+    await signIn(page, '/automation/events');
     await expect(authPanel(page).getByRole('alert')).toBeVisible();
     await expect(panel(page)).toHaveCount(0);
     expect(services.outboxEventListCalls).toEqual([]);
@@ -77,7 +75,7 @@ test('loads the admin panel with the current session and failed-event defaults',
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await expect(authPanel(page)).toContainText('Role: ADMIN');
   await expect(panel(page).getByRole('table')).toBeVisible();
   await expect(
@@ -108,7 +106,7 @@ test('waits for verified admin access before mounting or requesting events', asy
     await gate;
     await route.fulfill({ json: { ...fictionalStaff, role: 'ADMIN' } });
   };
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await expect(authPanel(page)).toContainText('Checking staff access');
   await expect(panel(page)).toHaveCount(0);
   expect(services.outboxEventListCalls).toEqual([]);
@@ -120,7 +118,7 @@ test('opens the existing claim-details panel from an automation event', async ({
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await panel(page)
     .getByRole('button', { name: item.claimId, exact: true })
     .click();
@@ -144,15 +142,17 @@ test('keeps claims and dashboard usable when the automation list fails', async (
   services,
 }) => {
   services.getOutboxEvents = (route) => route.fulfill({ status: 503 });
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await expect(panel(page).getByRole('alert')).toHaveText(
     'Unable to load automation events. Please try again.',
   );
+  await page.getByRole('link', { name: 'Claims', exact: true }).click();
   await expect(
     page
       .getByRole('region', { name: 'Claims', exact: true })
       .getByRole('table'),
   ).toBeVisible();
+  await page.getByRole('link', { name: 'Overview', exact: true }).click();
   await expect(
     page
       .getByRole('region', { name: 'Operational dashboard', exact: true })
@@ -164,7 +164,7 @@ test('removes the admin panel and its data after sign-out, then keeps it hidden 
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await expect(panel(page).getByRole('table')).toBeVisible();
   const before = services.outboxEventListCalls.length;
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -172,7 +172,7 @@ test('removes the admin panel and its data after sign-out, then keeps it hidden 
   await expect(panel(page)).toHaveCount(0);
   await expect(page.getByText(item.id, { exact: true })).toHaveCount(0);
   services.staff = (route) => route.fulfill({ json: fictionalStaff });
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await expect(authPanel(page)).toContainText('Role: STORE_STAFF');
   await expect(panel(page)).toHaveCount(0);
   expect(services.outboxEventListCalls).toHaveLength(before);

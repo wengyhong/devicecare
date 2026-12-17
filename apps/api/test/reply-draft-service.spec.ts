@@ -135,7 +135,7 @@ describe('Reply-draft preparation', () => {
         reject = rejectPromise;
       }),
     );
-    const pending = service.create(context.id, staff);
+    const pending = service.preview(context.id, staff);
     const failure = new Error('Fictional generation failure');
     const assertion = expect(pending).rejects.toBe(failure);
     await Promise.resolve();

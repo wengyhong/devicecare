@@ -16,6 +16,7 @@ async function create(page: Page, id = draft.claimId, abort = false) {
           result: await createReplyDraft(
             id,
             'fictional-create-token',
+            'fictional-preview-token',
             controller.signal,
           ),
         };
@@ -30,7 +31,7 @@ async function create(page: Page, id = draft.claimId, abort = false) {
   );
 }
 
-test('posts with bearer authentication, no body, and validates the creation response without isOutdated', async ({
+test('posts the selected preview token with bearer authentication and validates the saved response', async ({
   page,
 }) => {
   const calls: {
@@ -55,7 +56,7 @@ test('posts with bearer authentication, no body, and validates the creation resp
     {
       method: 'POST',
       authorization: 'Bearer fictional-create-token',
-      body: null,
+      body: JSON.stringify({ previewToken: 'fictional-preview-token' }),
     },
   ]);
 });
@@ -102,7 +103,7 @@ test('does not retry unexpected HTTP failures or expose server details', async (
   await page.goto('/');
   expect(await create(page)).toEqual({
     error: 'Error',
-    message: 'Unable to generate a reply draft. Please try again.',
+    message: 'Unable to save the reply draft. Please try again.',
   });
   expect(calls).toBe(1);
 });

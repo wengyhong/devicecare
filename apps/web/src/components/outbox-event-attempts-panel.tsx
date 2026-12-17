@@ -1,3 +1,4 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { OutboxDeliveryAttempt } from '@/automation/outbox-event-attempts';
@@ -68,7 +69,7 @@ export function OutboxEventAttemptsPanel({
             <p role="status">No delivery attempts yet.</p>
           ) : (
             <div className="min-w-0 overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[760px] text-sm">
                 <caption className="pb-3 text-left">
                   Delivery attempts, newest first. Times are shown in your local
                   timezone.
@@ -134,19 +135,17 @@ export function OutboxEventAttemptsPanel({
     <section
       aria-label="Delivery attempts"
       aria-busy={result.status === 'checking'}
-      className="grid min-w-0 gap-3 rounded-lg border border-slate-200 p-4"
+      className="grid min-w-0 gap-3 rounded-lg border border-border p-4"
     >
       <h3>Delivery attempts</h3>
       <p className="break-all">Event: {eventId}</p>
       <div className="flex flex-wrap gap-3">
-        <Button
-          type="button"
-          variant="outline"
+        <RefreshButton
+          label="Refresh attempts"
+          loading={result.status === 'checking'}
           disabled={result.status === 'checking'}
           onClick={() => setRetryKey((current) => current + 1)}
-        >
-          Refresh attempts
-        </Button>
+        />
         <Button type="button" variant="outline" onClick={onClose}>
           Close attempts
         </Button>

@@ -24,13 +24,12 @@ export function OutboxEventListTable({
   accessToken,
   onRequeued,
 }: Props) {
-  const cellClassName =
-    'border-b border-slate-200 px-3 py-3 text-left align-top';
+  const cellClassName = 'border-b border-border px-3 py-3 text-left align-top';
 
   return (
     <div className="min-w-0 overflow-x-auto">
-      <table className="w-full text-sm">
-        <caption className="pb-3 text-left text-slate-600">
+      <table className="w-full min-w-[1080px] text-sm">
+        <caption className="pb-3 text-left text-muted-foreground">
           Automation events. Times are shown in your local timezone.
         </caption>
         <thead>

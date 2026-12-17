@@ -25,6 +25,9 @@ export function getDashboardQueueFilter(
         },
       };
     case StaffRole.STORE_STAFF:
+      // Store staff track submitted claims but have no next workflow action.
+      return { id: { in: [] } };
+
     case StaffRole.SUPPORT_STAFF:
       return {
         status: {

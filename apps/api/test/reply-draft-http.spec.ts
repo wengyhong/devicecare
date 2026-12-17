@@ -76,6 +76,10 @@ describe('Reply-draft generation HTTP through AppModule', () => {
   const findDrafts = jest.fn<(query: unknown) => Promise<(typeof saved)[]>>();
   const findDraft = jest.fn<(query: unknown) => Promise<typeof saved | null>>();
   const updateDraft = jest.fn<(query: unknown) => Promise<{ count: number }>>();
+  const deleteDraft = jest.fn<(query: unknown) => Promise<{ count: number }>>();
+  const findDeletion =
+    jest.fn<(query: unknown) => Promise<{ id: string } | null>>();
+  const recordDeletion = jest.fn<(query: unknown) => Promise<{ id: string }>>();
   type SavedDraft = Omit<
     typeof saved,
     'reviewStatus' | 'reviewedById' | 'reviewedAt'
@@ -94,8 +98,10 @@ describe('Reply-draft generation HTTP through AppModule', () => {
       findMany: findDrafts,
       findFirst: findDraft,
       updateMany: updateDraft,
+      deleteMany: deleteDraft,
       findUniqueOrThrow: findUpdatedDraft,
     },
+    replyDraftDeletion: { findFirst: findDeletion, create: recordDeletion },
   };
   const transaction =
     jest.fn<
@@ -110,8 +116,19 @@ describe('Reply-draft generation HTTP through AppModule', () => {
     generate.mockReset().mockImplementation((input) => mock.generate(input));
     save.mockReset().mockResolvedValue(saved);
     findDrafts.mockReset().mockResolvedValue([saved]);
-    findDraft.mockReset().mockResolvedValue(saved);
+    findDraft
+      .mockReset()
+      .mockImplementation((query) =>
+        Promise.resolve(
+          (query as { where: { id: string } }).where.id === saved.id
+            ? saved
+            : null,
+        ),
+      );
     updateDraft.mockReset().mockResolvedValue({ count: 1 });
+    deleteDraft.mockReset().mockResolvedValue({ count: 1 });
+    findDeletion.mockReset().mockResolvedValue(null);
+    recordDeletion.mockReset().mockResolvedValue({ id: saved.id });
     findUpdatedDraft.mockReset().mockResolvedValue({
       ...saved,
       subject: 'Edited claim update',
@@ -158,11 +175,13 @@ describe('Reply-draft generation HTTP through AppModule', () => {
     await app?.close();
   });
 
-  const create = (id = claimId) =>
-    request(app!.getHttpServer()).post(`/api/claims/${id}/reply-drafts`);
+  const preview = (id = claimId) =>
+    request(app!.getHttpServer()).post(
+      `/api/claims/${id}/reply-drafts/preview`,
+    );
 
   it('requires authentication before accessing claim data', async () => {
-    await create().expect(401);
+    await preview().expect(401);
     expect(findClaim).not.toHaveBeenCalled();
     expect(generate).not.toHaveBeenCalled();
     expect(transaction).not.toHaveBeenCalled();
@@ -170,20 +189,20 @@ describe('Reply-draft generation HTTP through AppModule', () => {
 
   it('rejects an invalid access token', async () => {
     verify.mockRejectedValue(new errors.JWTInvalid('Fictional invalid token'));
-    await create().set('Authorization', 'Bearer fictional-token').expect(401);
+    await preview().set('Authorization', 'Bearer fictional-token').expect(401);
     expect(findClaim).not.toHaveBeenCalled();
   });
 
   it('rejects malformed UUIDs before querying the claim', async () => {
-    await create('invalid')
+    await preview('invalid')
       .set('Authorization', 'Bearer fictional-token')
       .expect(400);
     expect(findClaim).not.toHaveBeenCalled();
     expect(generate).not.toHaveBeenCalled();
   });
 
-  it('returns 201 and the saved draft with verified scope and server-owned attribution', async () => {
-    const response = await create()
+  it('previews without a write and saves only the signed preview with server-owned attribution', async () => {
+    const generated = await preview()
       .set('Authorization', 'Bearer fictional-token')
       .send({
         generatedById: 'forged',
@@ -191,26 +210,35 @@ describe('Reply-draft generation HTTP through AppModule', () => {
         mode: 'gemini',
         reviewStatus: 'REVIEWED',
       })
+      .expect(200);
+    expect(generated.body).toMatchObject({
+      claimId,
+      generatedById: staffId,
+      mode: 'mock',
+      claimVersion: 1,
+    });
+    expect(generated.body.previewToken).toEqual(expect.any(String));
+    expect(transaction).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    const response = await request(app!.getHttpServer())
+      .post(`/api/claims/${claimId}/reply-drafts`)
+      .set('Authorization', 'Bearer fictional-token')
+      .send({ previewToken: generated.body.previewToken })
       .expect(201);
     expect(response.body).toEqual(JSON.parse(JSON.stringify(saved)));
-    const scopedQuery = {
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(findCurrentClaim).toHaveBeenCalledWith({
       where: {
         AND: [
           { purchaseRecord: { storeId: { in: [storeId] } } },
           { id: claimId },
         ],
       },
-    };
-    expect(findClaim).toHaveBeenCalledWith(
-      expect.objectContaining(scopedQuery),
-    );
-    expect(findCurrentClaim).toHaveBeenCalledWith({
-      ...scopedQuery,
       select: { version: true },
     });
-    expect(generate).toHaveBeenCalledWith(context);
     expect(save).toHaveBeenCalledWith({
       data: expect.objectContaining({
+        id: generated.body.id,
         generatedById: staffId,
         claimId,
         claimVersion: 1,
@@ -221,13 +249,66 @@ describe('Reply-draft generation HTTP through AppModule', () => {
     expect(save.mock.calls[0][0]).not.toHaveProperty('data.reviewStatus');
   });
 
+  it.each([
+    {},
+    { previewToken: '' },
+    { previewToken: 'x', generatedById: staffId },
+    { previewToken: 'x'.repeat(65537) },
+  ])('rejects invalid save input %j', async (input) => {
+    await request(app!.getHttpServer())
+      .post(`/api/claims/${claimId}/reply-drafts`)
+      .set('Authorization', 'Bearer fictional-token')
+      .send(input)
+      .expect(400);
+    expect(transaction).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('rejects tampering with the preview token', async () => {
+    const generated = await preview()
+      .set('Authorization', 'Bearer fictional-token')
+      .expect(200);
+    await request(app!.getHttpServer())
+      .post(`/api/claims/${claimId}/reply-drafts`)
+      .set('Authorization', 'Bearer fictional-token')
+      .send({ previewToken: generated.body.previewToken + '.forged' })
+      .expect(400);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('rechecks permissions at save time', async () => {
+    const generated = await preview()
+      .set('Authorization', 'Bearer fictional-token')
+      .expect(200);
+    findStaff.mockResolvedValue({ ...profile, role: StaffRole.STORE_STAFF });
+    await request(app!.getHttpServer())
+      .post(`/api/claims/${claimId}/reply-drafts`)
+      .set('Authorization', 'Bearer fictional-token')
+      .send({ previewToken: generated.body.previewToken })
+      .expect(403);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('rechecks claim scope at save time', async () => {
+    const generated = await preview()
+      .set('Authorization', 'Bearer fictional-token')
+      .expect(200);
+    findCurrentClaim.mockResolvedValue(null);
+    await request(app!.getHttpServer())
+      .post(`/api/claims/${claimId}/reply-drafts`)
+      .set('Authorization', 'Bearer fictional-token')
+      .send({ previewToken: generated.body.previewToken })
+      .expect(404);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('allows Admin without store assignments', async () => {
     findStaff.mockResolvedValue({
       ...profile,
       role: StaffRole.ADMIN,
       assignments: [],
     });
-    await create().set('Authorization', 'Bearer fictional-token').expect(201);
+    await preview().set('Authorization', 'Bearer fictional-token').expect(200);
     expect(findClaim).toHaveBeenCalledWith(
       expect.objectContaining({ where: { AND: [{}, { id: claimId }] } }),
     );
@@ -237,7 +318,9 @@ describe('Reply-draft generation HTTP through AppModule', () => {
     'denies %s before reading facts or generating',
     async (role) => {
       findStaff.mockResolvedValue({ ...profile, role });
-      await create().set('Authorization', 'Bearer fictional-token').expect(403);
+      await preview()
+        .set('Authorization', 'Bearer fictional-token')
+        .expect(403);
       expect(findClaim).not.toHaveBeenCalled();
       expect(generate).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
@@ -246,20 +329,27 @@ describe('Reply-draft generation HTTP through AppModule', () => {
 
   it('denies inactive staff', async () => {
     findStaff.mockResolvedValue({ ...profile, isActive: false });
-    await create().set('Authorization', 'Bearer fictional-token').expect(403);
+    await preview().set('Authorization', 'Bearer fictional-token').expect(403);
     expect(findClaim).not.toHaveBeenCalled();
   });
 
   it('returns 404 when the scoped lookup finds no claim', async () => {
     findClaim.mockResolvedValue(null);
-    await create().set('Authorization', 'Bearer fictional-token').expect(404);
+    await preview().set('Authorization', 'Bearer fictional-token').expect(404);
     expect(generate).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
   });
 
   it('returns 409 without saving when the claim changed', async () => {
     findCurrentClaim.mockResolvedValue({ version: 2 });
-    await create().set('Authorization', 'Bearer fictional-token').expect(409);
+    const generated = await preview()
+      .set('Authorization', 'Bearer fictional-token')
+      .expect(200);
+    await request(app!.getHttpServer())
+      .post(`/api/claims/${claimId}/reply-drafts`)
+      .set('Authorization', 'Bearer fictional-token')
+      .send({ previewToken: generated.body.previewToken })
+      .expect(409);
     expect(save).not.toHaveBeenCalled();
   });
 
@@ -269,7 +359,7 @@ describe('Reply-draft generation HTTP through AppModule', () => {
         'Unable to generate a customer reply. Please try again.',
       ),
     );
-    const response = await create()
+    const response = await preview()
       .set('Authorization', 'Bearer fictional-token')
       .expect(502);
     expect(response.body.message).toBe(
@@ -284,8 +374,116 @@ describe('Reply-draft generation HTTP through AppModule', () => {
       body: 'Fictional reply.',
       references: [{ source: 'claim', field: 'decision.outcome' }],
     });
-    await create().set('Authorization', 'Bearer fictional-token').expect(502);
+    await preview().set('Authorization', 'Bearer fictional-token').expect(502);
     expect(transaction).not.toHaveBeenCalled();
+  });
+
+  describe('Draft deletion', () => {
+    const remove = (id = claimId, draftId = saved.id) =>
+      request(app!.getHttpServer()).delete(
+        `/api/claims/${id}/reply-drafts/${draftId}`,
+      );
+    it('requires a verified active session', async () => {
+      await remove().send({ expectedVersion: 1 }).expect(401);
+      expect(deleteDraft).not.toHaveBeenCalled();
+    });
+    it.each([
+      ['invalid', saved.id],
+      [claimId, 'invalid'],
+    ])('validates path IDs %s %s', async (id, draftId) => {
+      await remove(id, draftId)
+        .set('Authorization', 'Bearer fictional-token')
+        .send({ expectedVersion: 1 })
+        .expect(400);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+    it.each([
+      {},
+      { expectedVersion: 0 },
+      { expectedVersion: '1' },
+      { expectedVersion: 1, deletedById: 'forged' },
+    ])('validates deletion input %j', async (input) => {
+      await remove()
+        .set('Authorization', 'Bearer fictional-token')
+        .send(input)
+        .expect(400);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+    it('deletes using the inspected version and records server-owned deletion metadata', async () => {
+      const response = await remove()
+        .set('Authorization', 'Bearer fictional-token')
+        .send({ expectedVersion: 1 })
+        .expect(204);
+      expect(response.text).toBe('');
+      expect(deleteDraft).toHaveBeenCalledWith({
+        where: { id: saved.id, claimId, version: 1 },
+      });
+      expect(recordDeletion).toHaveBeenCalledWith({
+        data: { id: saved.id, claimId, draftVersion: 1, deletedById: staffId },
+      });
+      expect(generate).not.toHaveBeenCalled();
+    });
+    it('allows Admin without store assignments', async () => {
+      findStaff.mockResolvedValue({
+        ...profile,
+        role: StaffRole.ADMIN,
+        assignments: [],
+      });
+      await remove()
+        .set('Authorization', 'Bearer fictional-token')
+        .send({ expectedVersion: 1 })
+        .expect(204);
+      expect(findCurrentClaim).toHaveBeenCalledWith({
+        where: { AND: [{}, { id: claimId }] },
+        select: { id: true },
+      });
+    });
+    it.each([StaffRole.STORE_STAFF, StaffRole.WAREHOUSE_STAFF])(
+      'denies %s before reading draft data',
+      async (role) => {
+        findStaff.mockResolvedValue({ ...profile, role });
+        await remove()
+          .set('Authorization', 'Bearer fictional-token')
+          .send({ expectedVersion: 1 })
+          .expect(403);
+        expect(transaction).not.toHaveBeenCalled();
+      },
+    );
+    it('returns 404 for an inaccessible claim before reading drafts', async () => {
+      findCurrentClaim.mockResolvedValue(null);
+      await remove()
+        .set('Authorization', 'Bearer fictional-token')
+        .send({ expectedVersion: 1 })
+        .expect(404);
+      expect(findDraft).not.toHaveBeenCalled();
+      expect(deleteDraft).not.toHaveBeenCalled();
+    });
+    it('returns 404 for a missing draft', async () => {
+      findDraft.mockResolvedValue(null);
+      await remove()
+        .set('Authorization', 'Bearer fictional-token')
+        .send({ expectedVersion: 1 })
+        .expect(404);
+      expect(recordDeletion).not.toHaveBeenCalled();
+    });
+    it('rejects a changed draft without recording a deletion', async () => {
+      deleteDraft.mockResolvedValue({ count: 0 });
+      await remove()
+        .set('Authorization', 'Bearer fictional-token')
+        .send({ expectedVersion: 1 })
+        .expect(409);
+      expect(recordDeletion).not.toHaveBeenCalled();
+    });
+    it('confirms a retry for an already deleted draft', async () => {
+      findDraft.mockResolvedValue(null);
+      findDeletion.mockResolvedValue({ id: saved.id });
+      await remove()
+        .set('Authorization', 'Bearer fictional-token')
+        .send({ expectedVersion: 1 })
+        .expect(204);
+      expect(deleteDraft).not.toHaveBeenCalled();
+      expect(recordDeletion).not.toHaveBeenCalled();
+    });
   });
 
   describe('Draft editing', () => {

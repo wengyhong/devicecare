@@ -53,6 +53,20 @@ export const replyDraftListSchema = z.array(replyDraftSchema).max(20);
 
 export type ReplyDraft = z.infer<typeof replyDraftSchema>;
 
+export const replyDraftPreviewSchema = z.object({
+  ...replyDraftContentSchema.shape,
+  id: z.uuid(),
+  claimId: z.uuid(),
+  generatedById: z.string().min(1),
+  claimVersion: z.number().int().positive(),
+  mode: z.enum(['mock', 'gemini']),
+  providerModel: z.string().min(1).max(100).nullable(),
+  promptVersion: z.string().min(1).max(100),
+  policyVersion: z.string().min(1).max(100),
+  previewToken: z.string().min(1).max(65536),
+});
+export type ReplyDraftPreview = z.infer<typeof replyDraftPreviewSchema>;
+
 export const updateReplyDraftSchema = replyDraftContentSchema.extend({
   expectedVersion: z.number().int().positive(),
 });

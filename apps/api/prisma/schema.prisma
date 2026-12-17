@@ -40,6 +40,7 @@ model StaffProfile{
   retryRequests OutboxRetryRequest[]
   generatedReplyDrafts ReplyDraft[] @relation("GeneratedReplyDrafts")
   reviewedReplyDrafts ReplyDraft[] @relation("ReviewedReplyDrafts")
+  replyDraftDeletions ReplyDraftDeletion[]
 }
 
 model StaffStoreAssignment{
@@ -119,6 +120,7 @@ model Claim{
 attachments Attachment[]
 outboxEvents OutboxEvent[]
   replyDrafts ReplyDraft[]
+  replyDraftDeletions ReplyDraftDeletion[]
   @@index([purchaseRecordId])
   @@index([submittedById])
   @@index([assignedAssessorId])
@@ -325,6 +327,20 @@ model ReplyDraft {
   @@index([claimId, createdAt, id])
   @@index([generatedById])
   @@index([reviewedById])
+}
+
+model ReplyDraftDeletion {
+  id           String @id @db.Uuid
+  claimId      String @db.Uuid
+  deletedById  String @db.Uuid
+  draftVersion Int
+  deletedAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  claim     Claim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+  deletedBy StaffProfile @relation(fields: [deletedById], references: [id], onDelete: Restrict)
+
+  @@index([claimId])
+  @@index([deletedById])
 }
 
 model OutboxRetryRequest {

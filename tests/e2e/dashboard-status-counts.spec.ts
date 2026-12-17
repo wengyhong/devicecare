@@ -36,10 +36,23 @@ for (const { query, counts } of [
       'Resolved',
     ]);
     await expect(section.locator('dd')).toHaveText(counts);
+    await expect(section.getByRole('link')).toHaveCount(5);
+    for (const [index, status] of [
+      'SUBMITTED',
+      'ASSESSMENT',
+      'DECISION_PENDING',
+      'ACTION_IN_PROGRESS',
+      'RESOLVED',
+    ].entries()) {
+      await expect(section.getByRole('link').nth(index)).toHaveAttribute(
+        'href',
+        `/claims?status=${status}`,
+      );
+    }
   });
 }
 
-for (const width of [375, 768, 1280]) {
+for (const width of [375, 768, 1024, 1280]) {
   test(`lays out status counts without overflow at ${width}px`, async ({
     page,
   }) => {

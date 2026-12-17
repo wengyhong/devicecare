@@ -33,7 +33,7 @@ for (const role of ['WAREHOUSE_STAFF', 'SUPPORT_STAFF']) {
   test(`hides lookup for ${role}`, async ({ page, services }) => {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
-    await signIn(page);
+    await signIn(page, '/devices');
     await expect(authPanel(page)).toContainText(`Role: ${role}`);
     await expect(panel(page)).toHaveCount(0);
     expect(services.lookupCalls).toEqual([]);
@@ -46,7 +46,7 @@ for (const status of [401, 403, 500]) {
     services,
   }) => {
     services.staff = (route) => route.fulfill({ status });
-    await signIn(page);
+    await signIn(page, '/devices');
     await expect(authPanel(page).getByRole('alert')).toBeVisible();
     await expect(panel(page)).toHaveCount(0);
     expect(services.lookupCalls).toEqual([]);
@@ -60,7 +60,7 @@ for (const role of ['STORE_STAFF', 'ADMIN']) {
   }) => {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
-    await signIn(page);
+    await signIn(page, '/devices');
     await expect(
       panel(page).getByRole('form', { name: 'Find device' }),
     ).toBeVisible();
@@ -103,7 +103,7 @@ test('required input prevents an empty submission', async ({
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   await panel(page)
     .getByRole('button', { name: 'Find device', exact: true })
     .click();
@@ -127,7 +127,7 @@ test('disables controls and ignores a duplicate submit while searching', async (
     await route.fulfill({ json: fictionalRegisteredDevice });
   };
   try {
-    await signIn(page);
+    await signIn(page, '/devices');
     await search(page);
     await expect(
       panel(page).getByRole('form', { name: 'Find device' }),
@@ -168,7 +168,7 @@ for (const [status, message] of [
     services,
   }) => {
     services.lookupDevice = (route) => route.fulfill({ status });
-    await signIn(page);
+    await signIn(page, '/devices');
     await search(page);
     await expect(panel(page).getByRole('alert')).toHaveText(message);
     await expect(panel(page).getByRole('status')).toHaveCount(0);
@@ -207,7 +207,7 @@ for (const failure of ['network', 'invalid JSON', 'invalid device']) {
         json: { ...fictionalRegisteredDevice, purchase: null },
       });
     };
-    await signIn(page);
+    await signIn(page, '/devices');
     await search(page);
     await expect(panel(page).getByRole('alert')).toHaveText(
       'Unable to look up the device. Please try again.',
@@ -224,7 +224,7 @@ test('clears a previous found device when the next lookup fails', async ({
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   await search(page);
   await expect(panel(page).getByRole('status')).toHaveText(
     'Device DEMO-123 found.',
@@ -254,7 +254,7 @@ test.describe('Purchase date display', () => {
           },
         },
       });
-    await signIn(page);
+    await signIn(page, '/devices');
     await search(page);
     await expect(panel(page).getByRole('definition')).toContainText([
       'DEMO-123',
@@ -280,7 +280,7 @@ test('sign-out removes a pending lookup and a late result cannot restore it', as
   };
   let response: ReturnType<Page['waitForResponse']> | undefined;
   try {
-    await signIn(page);
+    await signIn(page, '/devices');
     await search(page);
     await expect.poll(() => services.lookupCalls.length).toBe(1);
     response = page.waitForResponse(
@@ -294,7 +294,7 @@ test('sign-out removes a pending lookup and a late result cannot restore it', as
   }
   await response;
   await expect(panel(page)).toHaveCount(0);
-  await signIn(page);
+  await signIn(page, '/devices');
   await expect(panel(page).getByLabel('Serial number')).toHaveValue('');
   await expect(panel(page).getByRole('status')).toHaveCount(0);
 });

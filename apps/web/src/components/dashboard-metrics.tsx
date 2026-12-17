@@ -12,21 +12,23 @@ export function DashboardMetrics({ data }: Props) {
 
   return (
     <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <dt className="text-sm text-slate-600">Open claims</dt>
-        <dd className="mt-2 text-2xl font-semibold text-slate-900">
+      <div className="rounded-lg border border-border bg-surface p-4">
+        <dt className="text-sm text-muted-foreground">Open claims</dt>
+        <dd className="mt-2 text-2xl font-semibold text-foreground">
           {data.openClaims}
         </dd>
       </div>
-      <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <dt className="text-sm text-slate-600">Overdue assessments</dt>
-        <dd className="mt-2 text-2xl font-semibold text-slate-900">
+      <div className="rounded-lg border border-border bg-surface p-4">
+        <dt className="text-sm text-muted-foreground">Overdue assessments</dt>
+        <dd className="mt-2 text-2xl font-semibold text-foreground">
           {data.overdueAssessments}
         </dd>
       </div>
-      <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <dt className="text-sm text-slate-600">Average resolution time</dt>
-        <dd className="mt-2 text-2xl font-semibold text-slate-900">
+      <div className="rounded-lg border border-border bg-surface p-4">
+        <dt className="text-sm text-muted-foreground">
+          Average resolution time
+        </dt>
+        <dd className="mt-2 text-2xl font-semibold text-foreground">
           {averageResolution}
         </dd>
       </div>

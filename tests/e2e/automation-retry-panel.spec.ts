@@ -67,7 +67,7 @@ test('refreshes the failed list and open history after requeue while retaining c
       json: { eventId, status: 'PENDING', attemptCount: 5, attemptLimit: 6 },
     });
   });
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await panel(page).getByRole('button', { name: eventId, exact: true }).click();
   await expect(
     page.getByRole('region', { name: 'Delivery attempts', exact: true }),
@@ -113,7 +113,7 @@ test('remounts a blocked retry with the refreshed count', async ({
     counts.push(route.request().postDataJSON().expectedAttemptCount);
     return route.fulfill({ status: 409 });
   });
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await panel(page)
     .getByRole('button', { name: 'Retry event', exact: true })
     .click();
@@ -147,7 +147,7 @@ for (const status of ['PENDING', 'PROCESSING', 'DELIVERED']) {
           pageSize: 20,
         },
       });
-    await signIn(page);
+    await signIn(page, '/automation/events');
     await panel(page)
       .getByLabel('Event status', { exact: true })
       .selectOption(status);
@@ -169,7 +169,7 @@ test('keeps requeue confirmation when reloading the list fails', async ({
       json: { eventId, status: 'PENDING', attemptCount: 5, attemptLimit: 6 },
     });
   });
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await panel(page)
     .getByRole('button', { name: 'Retry event', exact: true })
     .click();

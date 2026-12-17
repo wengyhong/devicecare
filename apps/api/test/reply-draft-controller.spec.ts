@@ -4,15 +4,30 @@ import { ReplyDraftController } from '../src/ai/reply-draft.controller.js';
 import type { ReplyDraftService } from '../src/ai/reply-draft.service.js';
 import type { StaffRequest } from '../src/auth/staff-request.js';
 
-it('rejects a missing verified staff context before creating a reply draft', async () => {
-  const create = jest.fn<ReplyDraftService['create']>();
+it('rejects a missing verified staff context before saving a preview', async () => {
+  const save = jest.fn<ReplyDraftService['save']>();
   const controller = new ReplyDraftController({
-    create,
+    save,
   } as unknown as ReplyDraftService);
   await expect(
-    controller.create('fictional-claim', {} as StaffRequest),
+    controller.save(
+      'fictional-claim',
+      { previewToken: 'fictional-preview' },
+      {} as StaffRequest,
+    ),
   ).rejects.toMatchObject({ status: 401 });
-  expect(create).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('rejects a missing verified staff context before creating a reply draft', async () => {
+  const preview = jest.fn<ReplyDraftService['preview']>();
+  const controller = new ReplyDraftController({
+    preview,
+  } as unknown as ReplyDraftService);
+  await expect(
+    controller.preview('fictional-claim', {} as StaffRequest),
+  ).rejects.toMatchObject({ status: 401 });
+  expect(preview).not.toHaveBeenCalled();
 });
 
 it('rejects a missing verified staff context before listing reply drafts', async () => {

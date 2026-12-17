@@ -59,7 +59,7 @@ test.beforeEach(async ({ services, page }) => {
 });
 
 async function open(page: Page) {
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await events(page)
     .getByRole('button', { name: eventId, exact: true })
     .click();
@@ -77,7 +77,7 @@ test('fetches only after selection, with the current token, and displays safe lo
     });
     return route.fulfill({ json: data });
   });
-  await signIn(page);
+  await signIn(page, '/automation/events');
   await expect(events(page).getByRole('table')).toBeVisible();
   expect(calls).toEqual([]);
   await events(page)

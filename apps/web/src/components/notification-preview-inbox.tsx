@@ -1,3 +1,4 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useState } from 'react';
 import { useNotificationPreviews } from '@/hooks/use-notification-previews';
 import { Button } from './ui/button';
@@ -35,18 +36,18 @@ export function NotificationPreviewInbox({
       aria-label="Notification preview inbox"
       aria-busy={loading}
     >
-      <h2>Notification preview inbox</h2>
-      <p className="text-sm text-slate-600">
+      <div className="flex items-center justify-between gap-3">
+        <h2>Notification preview inbox</h2>
+        <RefreshButton
+          label="Refresh previews"
+          loading={loading}
+          disabled={loading}
+          onClick={() => setRefreshKey((current) => current + 1)}
+        />
+      </div>
+      <p className="text-sm text-muted-foreground">
         Development previews only. No customer messages are sent.
       </p>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={loading}
-        onClick={() => setRefreshKey((current) => current + 1)}
-      >
-        Refresh previews
-      </Button>
       {result.status === 'checking' && (
         <p role="status">Loading notification previews…</p>
       )}
@@ -62,14 +63,14 @@ export function NotificationPreviewInbox({
               {data.items.map((preview) => (
                 <li
                   key={preview.id}
-                  className="grid min-w-0 gap-2 rounded-lg border border-slate-200 p-4"
+                  className="grid min-w-0 gap-2 rounded-lg border border-border p-4"
                 >
                   <h3 className="break-words font-semibold">{preview.title}</h3>
                   <p className="whitespace-pre-wrap break-words">
                     {preview.body}
                   </p>
                   <time
-                    className="text-sm text-slate-600"
+                    className="text-sm text-muted-foreground"
                     dateTime={preview.createdAt}
                   >
                     {new Date(preview.createdAt).toLocaleString()}

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -19,11 +20,28 @@ import { updateReplyDraftSchema } from './update-reply-draft.schema.js';
 import type { UpdateReplyDraftInput } from './update-reply-draft.schema.js';
 import { reviewReplyDraftSchema } from './review-reply-draft.schema.js';
 import type { ReviewReplyDraftInput } from './review-reply-draft.schema.js';
+import { saveReplyDraftSchema } from './reply-draft-preview.schema.js';
+import type { SaveReplyDraftInput } from './reply-draft-preview.schema.js';
+import { deleteReplyDraftSchema } from './delete-reply-draft.schema.js';
+import type { DeleteReplyDraftInput } from './delete-reply-draft.schema.js';
 
 @Controller('claims')
 @UseGuards(StaffAuthGuard)
 export class ReplyDraftController {
   constructor(private readonly replyDraftService: ReplyDraftService) {}
+
+  @Delete(':id/reply-drafts/:draftId')
+  @HttpCode(204)
+  async delete(
+    @Param('id', new ParseUUIDPipe()) claimId: string,
+    @Param('draftId', new ParseUUIDPipe()) draftId: string,
+    @Body(new ZodValidationPipe(deleteReplyDraftSchema))
+    input: DeleteReplyDraftInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+    await this.replyDraftService.delete(claimId, draftId, input, request.staff);
+  }
 
   @Post(':id/reply-drafts/:draftId/review')
   @HttpCode(200)
@@ -72,13 +90,25 @@ export class ReplyDraftController {
     return this.replyDraftService.list(claimId, request.staff);
   }
 
-  @Post(':id/reply-drafts')
-  async create(
+  @Post(':id/reply-drafts/preview')
+  @HttpCode(200)
+  async preview(
     @Param('id', new ParseUUIDPipe()) claimId: string,
     @Req() request: StaffRequest,
   ) {
     if (!request.staff) throw new UnauthorizedException();
 
-    return this.replyDraftService.create(claimId, request.staff);
+    return this.replyDraftService.preview(claimId, request.staff);
+  }
+
+  @Post(':id/reply-drafts')
+  async save(
+    @Param('id', new ParseUUIDPipe()) claimId: string,
+    @Body(new ZodValidationPipe(saveReplyDraftSchema))
+    input: SaveReplyDraftInput,
+    @Req() request: StaffRequest,
+  ) {
+    if (!request.staff) throw new UnauthorizedException();
+    return this.replyDraftService.save(claimId, input, request.staff);
   }
 }

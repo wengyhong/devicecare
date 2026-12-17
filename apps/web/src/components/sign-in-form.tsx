@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { useState, type SubmitEvent } from 'react';
+import { Button } from './ui/button';
 
 export default function SignInForm() {
   const [email, setEmail] = useState('');
@@ -49,6 +50,7 @@ export default function SignInForm() {
         <div className="form-group">
           <label htmlFor="email">Email</label>
           <input
+            className="form-control"
             required
             type="email"
             id="email"
@@ -61,6 +63,7 @@ export default function SignInForm() {
         <div className="form-group">
           <label htmlFor="password">Password</label>
           <input
+            className="form-control"
             required
             type="password"
             id="password"
@@ -70,9 +73,9 @@ export default function SignInForm() {
           ></input>
         </div>
 
-        <button type="submit" disabled={pending}>
+        <Button type="submit" className="mt-1.5 h-11 w-full" disabled={pending}>
           {pending ? 'Signing in…' : 'Sign in'}
-        </button>
+        </Button>
       </form>
     </div>
   );

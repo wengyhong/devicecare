@@ -31,7 +31,9 @@ function details(page: Page) {
   return page.getByRole('region', { name: 'Claim details', exact: true });
 }
 function form(page: Page) {
-  return details(page).getByRole('form', { name: 'Complete assessment' });
+  return details(page)
+    .getByRole('region', { name: 'Next action', exact: true })
+    .getByRole('form', { name: 'Complete assessment' });
 }
 function submit(page: Page) {
   return form(page).getByRole('button', {
@@ -40,7 +42,7 @@ function submit(page: Page) {
   });
 }
 async function open(page: Page) {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: claim.id, exact: true })
@@ -149,7 +151,7 @@ test('completes the assessment and reloads details, latest history and the work 
   await submit(page).click();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByText('Decision pending', { exact: true }),
   ).toBeVisible();
   await expect(form(page)).toHaveCount(0);
@@ -173,10 +175,15 @@ test('completes the assessment and reloads details, latest history and the work 
       exact: true,
     }),
   ).toBeVisible();
+  await page.getByRole('link', { name: 'Claims', exact: true }).click();
   await expect(
     page
       .getByRole('region', { name: 'Claims', exact: true })
       .getByRole('cell', { name: 'Decision pending', exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(
+    details(page).getByRole('group', { name: 'Claim facts', exact: true }),
   ).toBeVisible();
   expect(services.assessmentCompletionCalls).toEqual([
     {
@@ -192,12 +199,12 @@ test('completes the assessment and reloads details, latest history and the work 
   expect(services.claimListCalls.length).toBeGreaterThan(before.list);
 });
 
-test('removes the completed claim from an Assessment-filtered queue while keeping details open', async ({
+test('removes the completed claim from an Assessment-filtered queue after returning to the filtered list', async ({
   page,
   services,
 }) => {
   successfulCompletion(services);
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByLabel('Claim status', { exact: true })
     .selectOption('ASSESSMENT');
@@ -208,11 +215,18 @@ test('removes the completed claim from an Assessment-filtered queue while keepin
   await form(page).getByLabel('Assessment findings').fill(findings);
   await submit(page).click();
   await expect(
+    details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+  ).toBeVisible();
+  await details(page)
+    .getByRole('button', { name: 'Back from claim details' })
+    .click();
+  await expect(
     page.getByText('No claims found.', { exact: true }),
   ).toBeVisible();
+  await page.goBack();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByText('Decision pending', { exact: true }),
   ).toBeVisible();
 });
@@ -225,7 +239,9 @@ for (const role of ['ADMIN', 'STORE_STAFF', 'SUPPORT_STAFF']) {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
     expect(services.assessmentCompletionCalls).toEqual([]);
   });
@@ -240,7 +256,9 @@ for (const status of [
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...claim, status } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
   });
 }
@@ -258,7 +276,9 @@ for (const assignedAssessor of [
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...claim, assignedAssessor } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
   });
 }
@@ -314,7 +334,7 @@ for (const action of ['close', 'sign out']) {
     await expect.poll(() => services.assessmentCompletionCalls.length).toBe(1);
     if (action === 'close')
       await details(page)
-        .getByRole('button', { name: 'Close details' })
+        .getByRole('button', { name: 'Back from claim details' })
         .click();
     else
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();

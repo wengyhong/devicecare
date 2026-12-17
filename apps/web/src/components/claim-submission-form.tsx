@@ -73,8 +73,7 @@ export function ClaimSubmissionForm({
       setPending(false);
     }
   }
-  const controlClassName =
-    'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500';
+  const controlClassName = 'form-control';
 
   return (
     <form

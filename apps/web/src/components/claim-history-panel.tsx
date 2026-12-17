@@ -1,7 +1,7 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useClaimHistory } from '@/hooks/use-claim-history';
-import { Button } from '@/components/ui/button';
 import { ClaimHistoryView } from './claim-history-view';
 
 export function ClaimHistoryPanel({
@@ -55,15 +55,15 @@ export function ClaimHistoryPanel({
   }
   return (
     <section aria-label="Claim history" className="mt-6 grid gap-3">
-      <h3>Claim history</h3>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={result.status === 'checking'}
-        onClick={() => setRefreshKey((current) => current + 1)}
-      >
-        Refresh history
-      </Button>
+      <div className="flex items-center justify-between gap-3">
+        <h3>Claim history</h3>
+        <RefreshButton
+          label="Refresh history"
+          loading={result.status === 'checking'}
+          disabled={result.status === 'checking'}
+          onClick={() => setRefreshKey((current) => current + 1)}
+        />
+      </div>
       {content}
     </section>
   );

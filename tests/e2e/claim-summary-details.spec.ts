@@ -21,7 +21,7 @@ const summary = (page: Page) =>
   details(page).getByRole('region', { name: 'Claim summary' });
 
 async function openClaim(page: Page) {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -31,7 +31,7 @@ async function openClaim(page: Page) {
 test('generates from the claim-details screen using the current session, then clears the result on refresh', async ({
   page,
   services,
-}) => {
+}, testInfo) => {
   let calls = 0;
   await page.route(endpoint, (route) => {
     calls++;
@@ -45,11 +45,23 @@ test('generates from the claim-details screen using the current session, then cl
   await expect(
     summary(page).getByRole('button', { name: 'Generate summary' }),
   ).toBeVisible();
+  const titleBounds = (await details(page)
+    .getByRole('heading', { name: 'Claim details', exact: true })
+    .boundingBox())!;
+  const triggerBounds = (await summary(page)
+    .getByRole('button', { name: 'Generate summary' })
+    .boundingBox())!;
+  expect(triggerBounds.x).toBeGreaterThan(titleBounds.x + titleBounds.width);
   expect(calls).toBe(0);
   await summary(page).getByRole('button').click();
   await expect(
-    summary(page).getByText(data.summary.overview, { exact: true }),
+    page
+      .getByRole('dialog', { name: 'Claim summary', exact: true })
+      .getByText(data.summary.overview, { exact: true }),
   ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath('claim-summary-window.png'),
+  });
   services.getClaimDetails = (route) =>
     route.fulfill({
       json: {
@@ -62,7 +74,9 @@ test('generates from the claim-details screen using the current session, then cl
     summary(page).getByRole('button', { name: 'Generate summary' }),
   ).toBeVisible();
   await expect(
-    summary(page).getByText(data.summary.overview, { exact: true }),
+    page
+      .getByRole('dialog', { name: 'Claim summary', exact: true })
+      .getByText(data.summary.overview, { exact: true }),
   ).toHaveCount(0);
   expect(calls).toBe(1);
 });
@@ -83,12 +97,16 @@ test('keeps claim details usable when summary generation fails', async ({
   await page.route(endpoint, (route) => route.fulfill({ status: 503 }));
   await openClaim(page);
   await summary(page).getByRole('button').click();
-  await expect(summary(page).getByRole('alert')).toHaveText(
-    'Unable to generate the claim summary. Please try again.',
-  );
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Claim summary', exact: true })
+      .getByRole('alert'),
+  ).toHaveText('Unable to generate the claim summary. Please try again.');
   await expect(details(page)).toContainText(
     fictionalClaimDetails.purchase.device.serialNumber,
   );
-  await details(page).getByRole('button', { name: 'Close details' }).click();
+  await details(page)
+    .getByRole('button', { name: 'Back from claim details' })
+    .click();
   await expect(details(page)).toHaveCount(0);
 });

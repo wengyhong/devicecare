@@ -15,6 +15,7 @@ const createdReplyDraftSchema = replyDraftSchema.omit({ isOutdated: true });
 export async function createReplyDraft(
   claimId: string,
   accessToken: string,
+  previewToken: string,
   signal?: AbortSignal,
 ): Promise<CreateReplyDraftResult> {
   if (!apiConfiguration.valid) throw new Error(apiConfiguration.message);
@@ -23,7 +24,11 @@ export async function createReplyDraft(
     `${apiConfiguration.url}/api/claims/${encodeURIComponent(claimId)}/reply-drafts`,
     {
       method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}` },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ previewToken }),
       signal,
     },
   );
@@ -44,6 +49,6 @@ export async function createReplyDraft(
       return { status: 'created', data: createdReplyDraftSchema.parse(body) };
     }
     default:
-      throw new Error('Unable to generate a reply draft. Please try again.');
+      throw new Error('Unable to save the reply draft. Please try again.');
   }
 }

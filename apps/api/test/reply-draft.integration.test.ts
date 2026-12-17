@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import {
   afterAll,
   afterEach,
@@ -106,6 +107,7 @@ describe('ReplyDraft database behaviour', () => {
 
   afterEach(async () => {
     if (claimId) {
+      await prisma.replyDraftDeletion.deleteMany({ where: { claimId } });
       await prisma.replyDraft.deleteMany({ where: { claimId } });
       await prisma.claimHistory.deleteMany({ where: { claimId } });
       await prisma.assessment.deleteMany({ where: { claimId } });
@@ -133,6 +135,106 @@ describe('ReplyDraft database behaviour', () => {
   });
 
   describe('Generated draft persistence', () => {
+    it('keeps previews out of the database and saves concurrent retries only once without regenerating', async () => {
+      const mock = new MockReplyDraftGenerator();
+      const generate = jest
+        .fn<ReplyDraftGenerator['generate']>()
+        .mockImplementation((context) => mock.generate(context));
+      const instance = service({ generate });
+      const preview = await instance.preview(claimId, support());
+      expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(0);
+      const results = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          instance.save(
+            claimId,
+            { previewToken: preview.previewToken },
+            support(),
+          ),
+        ),
+      );
+      expect(new Set(results.map((result) => result.id)).size).toBe(1);
+      expect(results[0].id).toBe(preview.id);
+      expect(results[0].reviewStatus).toBe('PENDING_REVIEW');
+      expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(1);
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a preview for another staff member or claim and rechecks store access', async () => {
+      const instance = service();
+      const preview = await instance.preview(claimId, support());
+      const input = { previewToken: preview.previewToken };
+      await expect(
+        instance.save(randomUUID(), input, support()),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(
+        instance.save(claimId, input, { ...support(), staffId: reviewedById }),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(
+        instance.save(claimId, input, { ...support(), storeIds: [] }),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(0);
+    });
+
+    it('rejects modified preview content and previews from an earlier API process', async () => {
+      const instance = service();
+      const preview = await instance.preview(claimId, support());
+      const [payload, signature] = preview.previewToken.split('.');
+      const modified = {
+        ...JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')),
+        body: 'Modified content',
+      };
+      const token = `${Buffer.from(JSON.stringify(modified)).toString('base64url')}.${signature}`;
+      await expect(
+        instance.save(claimId, { previewToken: token }, support()),
+      ).rejects.toMatchObject({ status: 400 });
+      await expect(
+        service().save(
+          claimId,
+          { previewToken: preview.previewToken },
+          support(),
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(0);
+    });
+
+    it('rejects an unsaved preview after a claim update but confirms an already saved retry', async () => {
+      const instance = service();
+      const first = await instance.preview(claimId, support());
+      const second = await instance.preview(claimId, support());
+      await instance.save(
+        claimId,
+        { previewToken: first.previewToken },
+        support(),
+      );
+      await prisma.claim.update({
+        where: { id: claimId },
+        data: { version: { increment: 1 } },
+      });
+      await expect(
+        instance.save(
+          claimId,
+          { previewToken: second.previewToken },
+          support(),
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        instance.save(claimId, { previewToken: first.previewToken }, support()),
+      ).resolves.toMatchObject({ id: first.id });
+      expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(1);
+    });
+
+    async function generateAndSave(
+      instance: ReplyDraftService,
+      staff: StaffAccess = support(),
+    ) {
+      const preview = await instance.preview(claimId, staff);
+      return instance.save(
+        claimId,
+        { previewToken: preview.previewToken },
+        staff,
+      );
+    }
+
     function support() {
       return {
         staffId: generatedById,
@@ -163,10 +265,9 @@ describe('ReplyDraft database behaviour', () => {
         const before = await prisma.claim.findUniqueOrThrow({
           where: { id: claimId },
         });
-        const result = await service(
-          new MockReplyDraftGenerator(),
-          configuration,
-        ).create(claimId, support());
+        const result = await generateAndSave(
+          service(new MockReplyDraftGenerator(), configuration),
+        );
         expect(result).toMatchObject({
           claimId,
           claimVersion: 1,
@@ -205,11 +306,11 @@ describe('ReplyDraft database behaviour', () => {
           return mock.generate(context);
         });
       await expect(
-        service({ generate }).create(claimId, support()),
+        generateAndSave(service({ generate })),
       ).rejects.toMatchObject({
         status: 409,
         message:
-          'Claim changed while generating the reply. Please generate again.',
+          'Claim changed before saving the reply. Please generate again.',
       });
       expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(0);
       expect(
@@ -223,7 +324,7 @@ describe('ReplyDraft database behaviour', () => {
       async (role) => {
         const generate = jest.fn<ReplyDraftGenerator['generate']>();
         await expect(
-          service({ generate }).create(claimId, { ...support(), role }),
+          generateAndSave(service({ generate }), { ...support(), role }),
         ).rejects.toMatchObject({ status: 403 });
         expect(generate).not.toHaveBeenCalled();
         expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(0);
@@ -233,7 +334,7 @@ describe('ReplyDraft database behaviour', () => {
     it('denies cross-store access without generating or saving', async () => {
       const generate = jest.fn<ReplyDraftGenerator['generate']>();
       await expect(
-        service({ generate }).create(claimId, {
+        generateAndSave(service({ generate }), {
           ...support(),
           storeIds: [randomUUID()],
         }),
@@ -251,7 +352,7 @@ describe('ReplyDraft database behaviour', () => {
           references: [{ source: 'claim', field: 'decision.outcome' }],
         });
       await expect(
-        service({ generate }).create(claimId, support()),
+        generateAndSave(service({ generate })),
       ).rejects.toMatchObject({ status: 502 });
       expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(0);
     });
@@ -270,7 +371,7 @@ describe('ReplyDraft database behaviour', () => {
           prisma,
         );
         await expect(
-          instance.create(claimId, { ...support(), storeIds: [] }),
+          generateAndSave(instance, { ...support(), storeIds: [] }),
         ).rejects.toMatchObject({ status: 404 });
         expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(0);
       } finally {
@@ -283,12 +384,165 @@ describe('ReplyDraft database behaviour', () => {
         where: { id: claimId },
       });
       await expect(
-        service().create(claimId, { ...support(), staffId: randomUUID() }),
+        generateAndSave(service(), { ...support(), staffId: randomUUID() }),
       ).rejects.toMatchObject({ code: 'P2003' });
       expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(0);
       expect(await prisma.claim.findUnique({ where: { id: claimId } })).toEqual(
         before,
       );
+    });
+  });
+
+  describe('Reply-draft deletion', () => {
+    const support = () => ({
+      staffId: generatedById,
+      role: StaffRole.SUPPORT_STAFF,
+      storeIds: [storeId],
+    });
+    const service = () =>
+      new ReplyDraftService(
+        new ReplyDraftContextService(prisma),
+        new MockReplyDraftGenerator(),
+        { mode: 'mock' },
+        prisma,
+      );
+
+    it.each([
+      ReplyDraftReviewStatus.PENDING_REVIEW,
+      ReplyDraftReviewStatus.REVIEWED,
+    ])(
+      'permanently removes %s content and records an idempotent deletion receipt',
+      async (reviewStatus) => {
+        const draft = await prisma.replyDraft.create({
+          data: {
+            ...draftData(),
+            reviewStatus,
+            ...(reviewStatus === 'REVIEWED'
+              ? { reviewedById, reviewedAt }
+              : {}),
+          },
+        });
+        const claimBefore = await prisma.claim.findUniqueOrThrow({
+          where: { id: claimId },
+        });
+        const instance = service();
+        await instance.delete(
+          claimId,
+          draft.id,
+          { expectedVersion: 1 },
+          support(),
+        );
+        await expect(
+          prisma.replyDraft.findUnique({ where: { id: draft.id } }),
+        ).resolves.toBeNull();
+        await expect(
+          prisma.replyDraftDeletion.findUnique({ where: { id: draft.id } }),
+        ).resolves.toMatchObject({
+          claimId,
+          deletedById: generatedById,
+          draftVersion: 1,
+        });
+        await expect(
+          instance.delete(claimId, draft.id, { expectedVersion: 1 }, support()),
+        ).resolves.toBeUndefined();
+        expect(
+          await prisma.replyDraftDeletion.count({ where: { claimId } }),
+        ).toBe(1);
+        expect(
+          await prisma.claim.findUnique({ where: { id: claimId } }),
+        ).toEqual(claimBefore);
+        expect(await prisma.claimHistory.count({ where: { claimId } })).toBe(0);
+      },
+    );
+
+    it('allows cleanup of outdated drafts by Admin', async () => {
+      const draft = await prisma.replyDraft.create({ data: draftData() });
+      await prisma.claim.update({
+        where: { id: claimId },
+        data: { version: 2 },
+      });
+      await service().delete(
+        claimId,
+        draft.id,
+        { expectedVersion: 1 },
+        { staffId: reviewedById, role: StaffRole.ADMIN, storeIds: [] },
+      );
+      await expect(
+        prisma.replyDraftDeletion.findUnique({ where: { id: draft.id } }),
+      ).resolves.toMatchObject({ deletedById: reviewedById });
+    });
+
+    it('preserves a concurrently changed version', async () => {
+      const draft = await prisma.replyDraft.create({
+        data: { ...draftData(), version: 2 },
+      });
+      await expect(
+        service().delete(claimId, draft.id, { expectedVersion: 1 }, support()),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(1);
+      expect(
+        await prisma.replyDraftDeletion.count({ where: { claimId } }),
+      ).toBe(0);
+    });
+
+    it('denies other stores and non-draft roles', async () => {
+      const draft = await prisma.replyDraft.create({ data: draftData() });
+      await expect(
+        service().delete(
+          claimId,
+          draft.id,
+          { expectedVersion: 1 },
+          { ...support(), storeIds: [] },
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(
+        service().delete(
+          claimId,
+          draft.id,
+          { expectedVersion: 1 },
+          { ...support(), role: StaffRole.STORE_STAFF },
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(1);
+    });
+
+    it('rolls back deletion if its receipt cannot be saved', async () => {
+      const draft = await prisma.replyDraft.create({ data: draftData() });
+      await expect(
+        service().delete(
+          claimId,
+          draft.id,
+          { expectedVersion: 1 },
+          { ...support(), staffId: randomUUID() },
+        ),
+      ).rejects.toMatchObject({ code: 'P2003' });
+      await expect(
+        prisma.replyDraft.findUnique({ where: { id: draft.id } }),
+      ).resolves.toEqual(draft);
+      expect(
+        await prisma.replyDraftDeletion.count({ where: { claimId } }),
+      ).toBe(0);
+    });
+
+    it('serializes deletion and Save retries without resurrecting the removed content', async () => {
+      const instance = service();
+      const preview = await instance.preview(claimId, support());
+      const input = { previewToken: preview.previewToken };
+      await instance.save(claimId, input, support());
+      const results = await Promise.allSettled([
+        instance.delete(claimId, preview.id, { expectedVersion: 1 }, support()),
+        instance.save(claimId, input, support()),
+      ]);
+      expect(results[0].status).toBe('fulfilled');
+      if (results[1].status === 'rejected')
+        expect(results[1].reason).toMatchObject({ status: 409 });
+      await expect(
+        instance.save(claimId, input, support()),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(await prisma.replyDraft.count({ where: { claimId } })).toBe(0);
+      expect(
+        await prisma.replyDraftDeletion.count({ where: { claimId } }),
+      ).toBe(1);
     });
   });
 

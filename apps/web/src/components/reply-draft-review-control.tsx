@@ -1,3 +1,4 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useState } from 'react';
 import type { ReplyDraft } from '@/ai/reply-draft';
 import { useReviewReplyDraft } from '@/hooks/use-review-reply-draft';
@@ -35,7 +36,10 @@ export function ReplyDraftReviewControl({
     draft.reviewStatus !== 'PENDING_REVIEW';
 
   return (
-    <div className="grid min-w-0 gap-3" aria-busy={review.pending}>
+    <div
+      className="grid min-w-0 gap-2 border-t border-border pt-3 text-sm"
+      aria-busy={review.pending}
+    >
       <label className="flex items-start gap-2">
         <input
           type="checkbox"
@@ -50,6 +54,7 @@ export function ReplyDraftReviewControl({
       </label>
       <Button
         type="button"
+        className="h-8 justify-self-start px-3 text-xs"
         disabled={unavailable || !confirmed}
         onClick={() => {
           if (confirmed) void review.review();
@@ -57,15 +62,12 @@ export function ReplyDraftReviewControl({
       >
         {review.pending ? 'Recording review…' : 'Mark as reviewed'}
       </Button>
-      <p className="text-sm text-slate-600">
-        Review records your approval of this saved wording. It does not send a
-        message.
-      </p>
       {review.errorMessage && <p role="alert">{review.errorMessage}</p>}
       {review.requiresRefresh && (
-        <Button type="button" variant="outline" onClick={onRefresh}>
-          Refresh before reviewing again
-        </Button>
+        <RefreshButton
+          label="Refresh before reviewing again"
+          onClick={onRefresh}
+        />
       )}
     </div>
   );

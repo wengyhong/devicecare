@@ -34,9 +34,11 @@ function details(page: Page) {
   return page.getByRole('region', { name: 'Claim details', exact: true });
 }
 function form(page: Page) {
-  return details(page).getByRole('form', {
-    name: 'Complete repair or replacement',
-  });
+  return details(page)
+    .getByRole('region', { name: 'Next action', exact: true })
+    .getByRole('form', {
+      name: 'Complete repair or replacement',
+    });
 }
 function button(page: Page) {
   return form(page).getByRole('button', {
@@ -45,7 +47,7 @@ function button(page: Page) {
   });
 }
 async function open(page: Page) {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: claim.id, exact: true })
@@ -157,12 +159,15 @@ for (const role of ['ADMIN', 'WAREHOUSE_STAFF']) {
       await expect(form(page)).toHaveCount(0);
       await expect(
         details(page)
-          .locator(':scope > dl')
+          .getByRole('group', { name: 'Claim facts', exact: true })
           .getByRole('definition')
           .filter({ hasText: /^Resolved$/ }),
       ).toBeVisible();
       await expect(
-        details(page).locator(':scope > dl time').last(),
+        details(page)
+          .getByRole('group', { name: 'Claim facts', exact: true })
+          .locator('time')
+          .last(),
       ).toHaveAttribute('datetime', resolvedAt);
       await expect(
         details(page).getByRole('heading', {
@@ -185,10 +190,15 @@ for (const role of ['ADMIN', 'WAREHOUSE_STAFF']) {
           .getByRole('region', { name: 'Action completion', exact: true })
           .getByText(completionDetails, { exact: true }),
       ).toBeVisible();
+      await page.getByRole('link', { name: 'Claims', exact: true }).click();
       await expect(
         page
           .getByRole('region', { name: 'Claims', exact: true })
           .getByRole('cell', { name: 'Resolved', exact: true }),
+      ).toBeVisible();
+      await page.goBack();
+      await expect(
+        details(page).getByRole('group', { name: 'Claim facts', exact: true }),
       ).toBeVisible();
       expect(services.actionCompletionCalls).toEqual([
         {
@@ -205,12 +215,12 @@ for (const role of ['ADMIN', 'WAREHOUSE_STAFF']) {
     });
   }
 }
-test('removes a resolved claim from the active-action filter while keeping details open', async ({
+test('removes a resolved claim from the active-action filter after returning to the filtered list', async ({
   page,
   services,
 }) => {
   successfulCompletion(services);
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByLabel('Claim status', { exact: true })
     .selectOption('ACTION_IN_PROGRESS');
@@ -221,11 +231,18 @@ test('removes a resolved claim from the active-action filter while keeping detai
   await form(page).getByLabel('Completion details').fill(completionDetails);
   await button(page).click();
   await expect(
+    details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+  ).toBeVisible();
+  await details(page)
+    .getByRole('button', { name: 'Back from claim details' })
+    .click();
+  await expect(
     page.getByText('No claims found.', { exact: true }),
   ).toBeVisible();
+  await page.goBack();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByRole('definition')
       .filter({ hasText: /^Resolved$/ }),
   ).toBeVisible();
@@ -235,7 +252,9 @@ for (const role of ['STORE_STAFF', 'SUPPORT_STAFF']) {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
     expect(services.actionCompletionCalls).toHaveLength(0);
   });
@@ -253,7 +272,9 @@ for (const assignedAssessor of [
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...claim, assignedAssessor } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
   });
 }
@@ -279,7 +300,9 @@ for (const status of [
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...claim, status } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
   });
 }
@@ -298,7 +321,9 @@ for (const decision of [
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...claim, decision } });
     await open(page);
-    await expect(details(page).locator(':scope > dl')).toBeVisible();
+    await expect(
+      details(page).getByRole('group', { name: 'Claim facts', exact: true }),
+    ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
   });
 }
@@ -340,7 +365,7 @@ test('discovers saved completion after a lost response without repeating the wri
   await details(page).getByRole('button', { name: 'Refresh details' }).click();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByRole('definition')
       .filter({ hasText: /^Resolved$/ }),
   ).toBeVisible();
@@ -366,7 +391,7 @@ for (const action of ['close', 'sign out']) {
     await expect.poll(() => services.actionCompletionCalls.length).toBe(1);
     if (action === 'close')
       await details(page)
-        .getByRole('button', { name: 'Close details' })
+        .getByRole('button', { name: 'Back from claim details' })
         .click();
     else
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();

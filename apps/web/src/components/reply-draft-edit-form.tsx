@@ -1,3 +1,4 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useId, useState } from 'react';
 import type { SubmitEvent } from 'react';
 import { updateReplyDraftSchema } from '@/ai/reply-draft';
@@ -32,8 +33,7 @@ export function ReplyDraftEditForm({
   );
   const edit = useUpdateReplyDraft(draft, accessToken, onSaved, onSavingChange);
   const disabled = edit.pending || edit.requiresRefresh || draft.isOutdated;
-  const controlClassName =
-    'min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500';
+  const controlClassName = 'min-w-0 form-control';
 
   async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,8 +66,8 @@ export function ReplyDraftEditForm({
       aria-busy={edit.pending}
     >
       <h5 id={`${id}-title`}>Edit reply draft</h5>
-      <p>
-        Saving changes requires a new human review. It does not send a message.
+      <p className="text-xs text-muted-foreground">
+        Saving changes requires a new human review.
       </p>
       <fieldset disabled={disabled} className="grid min-w-0 gap-3">
         <legend className="sr-only">Reply content</legend>
@@ -92,7 +92,7 @@ export function ReplyDraftEditForm({
         />
         <fieldset className="grid min-w-0 gap-2">
           <legend>Sources supporting this reply</legend>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted-foreground">
             Keep the sources that support your edited wording. Generate a new
             draft if different source material is needed.
           </p>
@@ -118,20 +118,22 @@ export function ReplyDraftEditForm({
             </label>
           ))}
         </fieldset>
-        <Button type="submit">
+        <Button type="submit" className="justify-self-start">
           {edit.pending ? 'Saving reply…' : 'Save changes'}
         </Button>
       </fieldset>
       {validationMessage && <p role="alert">{validationMessage}</p>}
       {edit.errorMessage && <p role="alert">{edit.errorMessage}</p>}
       {edit.requiresRefresh && (
-        <Button type="button" variant="outline" onClick={onRefresh}>
-          Refresh before editing again
-        </Button>
+        <RefreshButton
+          label="Refresh before editing again"
+          onClick={onRefresh}
+        />
       )}
       <Button
         type="button"
         variant="outline"
+        className="justify-self-start"
         disabled={edit.pending}
         onClick={onCancel}
       >

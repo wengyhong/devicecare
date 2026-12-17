@@ -29,7 +29,7 @@ function photos(page: Page) {
   });
 }
 async function open(page: Page) {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -40,7 +40,7 @@ test('does not request attachments or signed access until claim details are open
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(
     page
       .getByRole('region', { name: 'Claims', exact: true })
@@ -78,21 +78,27 @@ test('opens an empty photos panel with the loaded claim and session token', asyn
   expect(keyWarnings).toEqual([]);
 });
 
-test('selects and displays a photo from claim details and removes it when details close', async ({
+test('closing details removes photos while revisiting the claim reuses session-cached bytes', async ({
   page,
   services,
 }) => {
+  let downloads = 0;
   services.getClaimAttachments = (route) => route.fulfill({ json: [photo] });
   services.getPhotoAccessUrl = (route) =>
     route.fulfill({ json: { url: imageUrl, expiresInSeconds: 60 } });
-  await page.route(imageUrl, (route) =>
-    route.fulfill({ contentType: 'image/png', body: png }),
-  );
+  await page.route(imageUrl, (route) => {
+    downloads++;
+    return route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      contentType: 'image/png',
+      body: png,
+    });
+  });
   await open(page);
   await photos(page)
     .getByRole('button', { name: 'View photo 1', exact: true })
     .click();
-  await expect(photos(page).getByRole('img')).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('img')).toBeVisible();
   expect(services.photoAccessCalls.length).toBeGreaterThan(0);
   expect(
     services.photoAccessCalls.every(
@@ -103,11 +109,24 @@ test('selects and displays a photo from claim details and removes it when detail
         call.method === 'GET',
     ),
   ).toBe(true);
+  await page.getByRole('button', { name: 'Close photo', exact: true }).click();
   await details(page)
-    .getByRole('button', { name: 'Close details', exact: true })
+    .getByRole('button', { name: 'Back from claim details', exact: true })
     .click();
   await expect(details(page)).toHaveCount(0);
   await expect(page.getByRole('img')).toHaveCount(0);
+  expect(downloads).toBe(1);
+  const before = services.photoAccessCalls.length;
+  await page
+    .getByRole('region', { name: 'Claims', exact: true })
+    .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
+    .click();
+  await photos(page)
+    .getByRole('button', { name: 'View photo 1', exact: true })
+    .click();
+  await expect(page.getByRole('dialog').getByRole('img')).toBeVisible();
+  expect(services.photoAccessCalls.length).toBeGreaterThan(before);
+  expect(downloads).toBe(1);
 });
 
 test('shows photos for support staff viewing a resolved claim', async ({

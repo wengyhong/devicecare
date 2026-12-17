@@ -67,23 +67,25 @@ export function DeviceLookupForm({ accessToken, onClaimCreated }: Props) {
             <p role="status">Device {device.serialNumber} found.</p>
             <dl className="grid gap-3 sm:grid-cols-2">
               <div>
-                <dt className="text-sm text-slate-600">Serial number</dt>
+                <dt className="text-sm text-muted-foreground">Serial number</dt>
                 <dd>{device.serialNumber}</dd>
               </div>
               <div>
-                <dt className="text-sm text-slate-600">Brand</dt>
+                <dt className="text-sm text-muted-foreground">Brand</dt>
                 <dd>{device.brand}</dd>
               </div>
               <div>
-                <dt className="text-sm text-slate-600">Model</dt>
+                <dt className="text-sm text-muted-foreground">Model</dt>
                 <dd>{device.modelName}</dd>
               </div>
               <div>
-                <dt className="text-sm text-slate-600">Purchase date</dt>
+                <dt className="text-sm text-muted-foreground">Purchase date</dt>
                 <dd>{device.purchase.purchasedOn}</dd>
               </div>
               <div>
-                <dt className="text-sm text-slate-600">Warranty months</dt>
+                <dt className="text-sm text-muted-foreground">
+                  Warranty months
+                </dt>
                 <dd>{device.purchase.warrantyMonths}</dd>
               </div>
             </dl>
@@ -98,7 +100,7 @@ export function DeviceLookupForm({ accessToken, onClaimCreated }: Props) {
             required
             disabled={pending}
             maxLength={100}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+            className="form-control"
             value={serial}
             onChange={(event) => setSerial(event.target.value)}
           />

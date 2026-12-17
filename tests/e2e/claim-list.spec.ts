@@ -54,7 +54,7 @@ for (const role of [
   }) => {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
-    await signIn(page);
+    await signIn(page, '/claims');
     await expect(panel(page).getByRole('table')).toBeVisible();
     await expect(panel(page).getByRole('columnheader')).toHaveText([
       'Claim ID',
@@ -65,7 +65,7 @@ for (const role of [
       'Submitted',
     ]);
     await expect(panel(page).getByRole('cell')).toContainText([
-      item.id,
+      `${item.id.slice(0, 8)}…${item.id.slice(-4)}`,
       item.serialNumber,
       `${item.store.code} — ${item.store.name}`,
       'Warranty',
@@ -97,7 +97,7 @@ for (const status of [401, 403, 500]) {
     services,
   }) => {
     services.staff = (route) => route.fulfill({ status });
-    await signIn(page);
+    await signIn(page, '/claims');
     await expect(
       page
         .getByRole('region', { name: 'Staff authentication' })
@@ -118,7 +118,7 @@ test('shows loading with disabled pagination while allowing a new filter', async
     await route.fulfill({ json: fictionalClaimList });
   };
   try {
-    await signIn(page);
+    await signIn(page, '/claims');
     await expect(
       panel(page).getByText('Loading claims…', { exact: true }),
     ).toBeVisible();
@@ -138,7 +138,7 @@ test('shows an empty list message and disables both pagination buttons', async (
 }) => {
   services.getClaims = (route) =>
     route.fulfill({ json: { ...fictionalClaimList, items: [], total: 0 } });
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(
     panel(page).getByText('No claims found.', { exact: true }),
   ).toBeVisible();
@@ -165,7 +165,7 @@ for (const [status, message] of [
     services,
   }) => {
     services.getClaims = (route) => route.fulfill({ status });
-    await signIn(page);
+    await signIn(page, '/claims');
     await expect(panel(page).getByRole('alert')).toHaveText(message);
     await expect(panel(page).getByRole('table')).toHaveCount(0);
     await expect(previous(page)).toBeDisabled();
@@ -184,7 +184,7 @@ for (const failure of ['network', 'invalid JSON', 'malformed response']) {
         return route.fulfill({ contentType: 'application/json', body: '{' });
       return route.fulfill({ json: { ...fictionalClaimList, total: '1' } });
     };
-    await signIn(page);
+    await signIn(page, '/claims');
     await expect(panel(page).getByRole('alert')).toHaveText(
       'Unable to load claims. Please try again.',
     );
@@ -215,7 +215,7 @@ test('renders readable labels for every status and both claim types', async ({
         })),
       },
     });
-  await signIn(page);
+  await signIn(page, '/claims');
   const tableRows = panel(page).getByRole('row');
   await expect(tableRows).toHaveCount(6);
   for (const [index, label] of [
@@ -257,7 +257,7 @@ test('navigates pages, resets to page one on status changes, and clears the filt
       },
     });
   };
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(panel(page).getByRole('row')).toHaveCount(21);
   await expect(previous(page)).toBeDisabled();
   await expect(next(page)).toBeEnabled();
@@ -307,7 +307,7 @@ test('keeps Previous enabled on a page emptied by other changes', async ({
       },
     });
   };
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(next(page)).toBeEnabled();
   await next(page).click();
   await expect(
@@ -340,7 +340,7 @@ test('discards an older delayed response after a filter change', async ({
       });
   };
   try {
-    await signIn(page);
+    await signIn(page, '/claims');
     await expect(
       panel(page).getByText('Loading claims…', { exact: true }),
     ).toBeVisible();
@@ -366,7 +366,7 @@ test('recovers from an error when the user changes the filter', async ({
   services,
 }) => {
   services.getClaims = (route) => route.fulfill({ status: 500 });
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(panel(page).getByRole('alert')).toBeVisible();
   services.getClaims = (route) => route.fulfill({ json: fictionalClaimList });
   await panel(page).getByLabel('Claim status').selectOption('SUBMITTED');
@@ -386,7 +386,7 @@ test('sign-out removes a pending list and late results cannot restore it', async
     completed++;
   };
   try {
-    await signIn(page);
+    await signIn(page, '/claims');
     await expect(
       panel(page).getByText('Loading claims…', { exact: true }),
     ).toBeVisible();
@@ -406,7 +406,7 @@ test.describe('Local audit timestamp display', () => {
   test('shows the local time while retaining the exact instant in datetime', async ({
     page,
   }) => {
-    await signIn(page);
+    await signIn(page, '/claims');
     const time = panel(page).locator('time');
     await expect(time).toHaveAttribute('datetime', item.createdAt);
     await expect(time).toContainText('12:00:00');
@@ -417,7 +417,7 @@ test('refreshes the same query and replaces old rows with the latest response', 
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(
     panel(page).getByRole('cell', { name: item.serialNumber, exact: true }),
   ).toBeVisible();
@@ -458,7 +458,7 @@ test('preserves the selected status and page when refreshing', async ({
       },
     });
   };
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(panel(page).getByRole('table')).toBeVisible();
   await panel(page).getByLabel('Claim status').selectOption('SUBMITTED');
   await expect(panel(page).getByRole('table')).toBeVisible();
@@ -488,7 +488,7 @@ test('refresh retries the unchanged query after an error', async ({
   services,
 }) => {
   services.getClaims = (route) => route.fulfill({ status: 500 });
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(panel(page).getByRole('alert')).toHaveText(
     'Unable to load claims. Please try again.',
   );
@@ -506,7 +506,7 @@ test('clears old rows and disables refresh and pagination during a pending refre
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(panel(page).getByRole('table')).toBeVisible();
   const gate = deferred();
   services.getClaims = async (route) => {

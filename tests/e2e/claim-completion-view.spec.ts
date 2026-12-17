@@ -32,7 +32,7 @@ for (const role of [
       route.fulfill({
         json: { ...fictionalClaimDetails, status: 'RESOLVED', completion },
       });
-    await signIn(page);
+    await signIn(page, '/claims');
     await page
       .getByRole('region', { name: 'Claims', exact: true })
       .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -59,10 +59,7 @@ for (const role of [
       section.locator('img, script, textarea, button, input'),
     ).toHaveCount(0);
     await page.reload();
-    await page
-      .getByRole('region', { name: 'Claims', exact: true })
-      .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
-      .click();
+    await expect(page).toHaveURL(`/claims/${fictionalClaimDetails.id}`);
     await expect(section.getByRole('definition').first()).toHaveText(
       completion.completionDetails,
     );
@@ -76,7 +73,7 @@ for (const status of ['ACTION_IN_PROGRESS', 'RESOLVED']) {
   }) => {
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...fictionalClaimDetails, status } });
-    await signIn(page);
+    await signIn(page, '/claims');
     await page
       .getByRole('region', { name: 'Claims', exact: true })
       .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -84,7 +81,7 @@ for (const status of ['ACTION_IN_PROGRESS', 'RESOLVED']) {
     await expect(
       page
         .getByRole('region', { name: 'Claim details', exact: true })
-        .locator(':scope > dl'),
+        .locator(':scope > .claim-record > dl'),
     ).toBeVisible();
     await expect(
       page.getByRole('region', { name: 'Action completion', exact: true }),
@@ -106,7 +103,7 @@ for (const { timezoneId, expected } of [
         route.fulfill({
           json: { ...fictionalClaimDetails, status: 'RESOLVED', completion },
         });
-      await signIn(page);
+      await signIn(page, '/claims');
       await page
         .getByRole('region', { name: 'Claims', exact: true })
         .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -133,7 +130,7 @@ for (const [name, value] of [
   }) => {
     services.getClaimDetails = (route) =>
       route.fulfill({ json: { ...fictionalClaimDetails, completion: value } });
-    await signIn(page);
+    await signIn(page, '/claims');
     await page
       .getByRole('region', { name: 'Claims', exact: true })
       .getByRole('button', { name: fictionalClaimDetails.id, exact: true })

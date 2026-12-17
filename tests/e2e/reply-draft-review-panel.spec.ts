@@ -69,7 +69,7 @@ test('requires explicit confirmation, posts the inspected version, and refreshes
   ).toHaveCount(0);
   await expect(
     panel(page).getByText('Reply marked as reviewed. No message was sent.'),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(confirmation(page)).toHaveCount(0);
   await expect(
     panel(page).getByRole('button', { name: 'Mark as reviewed' }),
@@ -114,8 +114,11 @@ test('prevents duplicate review clicks and competing actions while recording', a
   await expect.poll(() => calls).toBe(1);
   release();
   await expect(
+    panel(page).getByRole('button', { name: 'Refresh drafts', exact: true }),
+  ).toBeEnabled();
+  await expect(
     panel(page).getByText('Reply marked as reviewed. No message was sent.'),
-  ).toBeVisible();
+  ).toHaveCount(0);
   expect(calls).toBe(1);
 });
 

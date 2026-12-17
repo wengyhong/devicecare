@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { RefreshButton } from './ui/refresh-button';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useState } from 'react';
 import { claimSummarySchema } from '@/claims/claim-list';
 import type { GetClaimsQuery } from '@/claims/get-claims';
@@ -15,6 +16,8 @@ type Props = {
   canAssignAssessor: boolean;
   warehouseStaffId: string | null;
   onSelect?: (claimId: string) => void;
+  query?: GetClaimsQuery;
+  onQueryChange?: Dispatch<SetStateAction<GetClaimsQuery>>;
 };
 
 export function ClaimListPanel({
@@ -24,9 +27,16 @@ export function ClaimListPanel({
   canAssignAssessor,
   warehouseStaffId,
   onSelect,
+  query: routeQuery,
+  onQueryChange,
 }: Props) {
   const [selectedClaimId, setSelectedClaimId] = useState<string | null>(null);
-  const [query, setQuery] = useState<GetClaimsQuery>({ page: 1, pageSize: 20 });
+  const [localQuery, setLocalQuery] = useState<GetClaimsQuery>({
+    page: 1,
+    pageSize: 20,
+  });
+  const query = routeQuery ?? localQuery;
+  const setQuery = onQueryChange ?? setLocalQuery;
   const [refreshKey, setRefreshKey] = useState(0);
   const result = useClaims(accessToken, query, refreshKey + refreshVersion);
   let content: ReactNode;
@@ -70,21 +80,21 @@ export function ClaimListPanel({
   return (
     <>
       <section className="system-card" aria-label="Claims">
-        <h2>Claims</h2>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={result.status === 'checking'}
-          onClick={() => setRefreshKey((current) => current + 1)}
-        >
-          Refresh claims
-        </Button>
-        <div className="grid gap-1">
+        <div className="flex items-center justify-between gap-3">
+          <h2>Claims</h2>
+          <RefreshButton
+            label="Refresh claims"
+            loading={result.status === 'checking'}
+            disabled={result.status === 'checking'}
+            onClick={() => setRefreshKey((current) => current + 1)}
+          />
+        </div>
+        <div className="grid max-w-xs gap-1">
           <label htmlFor="claim-status-filter">Claim status</label>
           <select
             id="claim-status-filter"
             value={query.status ?? ''}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500"
+            className="form-control"
             onChange={(event) => {
               const value = event.target.value;
               if (value === '') {

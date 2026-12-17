@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { RefreshButton } from './ui/refresh-button';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ReplyDraft } from '@/ai/reply-draft';
 import { useReplyDrafts } from '@/hooks/use-reply-drafts';
@@ -7,6 +8,9 @@ import { Button } from './ui/button';
 import { ReplyDraftEditForm } from './reply-draft-edit-form';
 import { ReplyDraftReviewControl } from './reply-draft-review-control';
 import { replyDraftReferenceLabel } from '@/ai/reply-draft-reference-label';
+import { ReplyDraftPreview } from './reply-draft-preview';
+import { CopyReplyButton } from './copy-reply-button';
+import { DeleteReplyDraftControl } from './delete-reply-draft-control';
 
 type Props = { accessToken: string | null; claimId: string | null };
 
@@ -27,21 +31,21 @@ export function ReplyDraftsPanel({ accessToken, claimId }: Props) {
 }
 
 function ReplyDraftsContent({ accessToken, claimId }: Props) {
+  const section = useRef<HTMLElement>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedEdit, setSavedEdit] = useState(false);
-  const [reviewRecorded, setReviewRecorded] = useState(false);
   const result = useReplyDrafts(accessToken, claimId, refreshKey);
   const generation = useCreateReplyDraft(accessToken, claimId, () => {
     setRefreshKey((current) => current + 1);
   });
   const generating = generation.state.status === 'pending';
+  const busy = generating || generation.state.status === 'saving';
   function refreshDrafts() {
     generation.reset();
     setEditingId(null);
     setSavedEdit(false);
-    setReviewRecorded(false);
     setRefreshKey((current) => current + 1);
   }
   let content: ReactNode;
@@ -81,44 +85,50 @@ function ReplyDraftsContent({ accessToken, claimId }: Props) {
         result.data.length === 0 ? (
           <p role="status">No reply drafts saved.</p>
         ) : (
-          <ol className="grid min-w-0 gap-4">
+          <ol className="grid w-full min-w-0 max-w-3xl justify-self-center gap-3">
             {result.data.map((draft) => (
               <li key={draft.id}>
                 <article
                   aria-label={draft.subject}
-                  className="grid min-w-0 gap-3 rounded-lg border border-slate-200 p-4"
+                  className="grid min-w-0 gap-3 rounded-xl border border-border bg-surface p-4 sm:p-5"
                 >
-                  <h4 className="break-words font-medium">{draft.subject}</h4>
-                  <p>
-                    {draft.mode === 'mock'
-                      ? 'Mock reply draft'
-                      : 'AI-generated reply draft'}{' '}
-                    — review against the claim record. No customer message has
-                    been sent by this feature.
-                  </p>
-                  <p className="font-medium">{reviewLabel(draft)}</p>
-                  <p className="break-words whitespace-pre-wrap">
-                    {draft.body}
-                  </p>
-                  <p className="text-sm text-slate-600">
-                    Created{' '}
-                    <time dateTime={draft.createdAt}>
-                      {new Date(draft.createdAt).toLocaleString()}
-                    </time>
-                  </p>
-                  {draft.reviewedAt && !draft.isOutdated && (
-                    <p className="text-sm text-slate-600">
-                      Reviewed{' '}
-                      <time dateTime={draft.reviewedAt}>
-                        {new Date(draft.reviewedAt).toLocaleString()}
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h4 className="min-w-0 flex-1 break-words font-medium">
+                      {draft.subject}
+                    </h4>
+                    <span className="rounded-full bg-surface-subtle px-2 py-1 text-xs font-medium">
+                      {reviewLabel(draft)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    <span>
+                      {draft.mode === 'mock'
+                        ? 'Mock reply draft'
+                        : 'AI-generated reply draft'}{' '}
+                    </span>
+                    <span>
+                      Created{' '}
+                      <time dateTime={draft.createdAt}>
+                        {new Date(draft.createdAt).toLocaleString()}
                       </time>
-                    </p>
+                    </span>
+                    {draft.reviewedAt && !draft.isOutdated && (
+                      <span>
+                        Reviewed{' '}
+                        <time dateTime={draft.reviewedAt}>
+                          {new Date(draft.reviewedAt).toLocaleString()}
+                        </time>
+                      </span>
+                    )}
+                  </div>
+                  {editingId !== draft.id && (
+                    <ReplyDraftPreview body={draft.body} />
                   )}
-                  <details>
-                    <summary className="cursor-pointer">
+                  <details className="min-w-0 text-xs text-muted-foreground">
+                    <summary className="w-fit cursor-pointer">
                       Sources for staff review
                     </summary>
-                    <ul className="list-disc space-y-1 pl-5">
+                    <ul className="mt-2 list-disc space-y-1 pl-5">
                       {draft.references.map((reference, index) => (
                         <li key={index} className="break-words">
                           {replyDraftReferenceLabel(reference)}
@@ -135,25 +145,49 @@ function ReplyDraftsContent({ accessToken, claimId }: Props) {
                       onSaved={() => {
                         setEditingId(null);
                         setSavedEdit(true);
-                        setReviewRecorded(false);
                         setRefreshKey((current) => current + 1);
                       }}
                       onCancel={() => setEditingId(null)}
                       onRefresh={refreshDrafts}
                     />
                   ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={draft.isOutdated || generating || saving}
-                      onClick={() => {
-                        setSavedEdit(false);
-                        setReviewRecorded(false);
-                        setEditingId(draft.id);
-                      }}
-                    >
-                      Edit draft
-                    </Button>
+                    <div className="flex flex-wrap items-start gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-8 justify-self-start px-3 text-xs"
+                        disabled={draft.isOutdated || busy || saving}
+                        onClick={() => {
+                          setSavedEdit(false);
+                          setEditingId(draft.id);
+                        }}
+                      >
+                        Edit draft
+                      </Button>
+                      {!draft.isOutdated &&
+                        draft.reviewStatus === 'REVIEWED' && (
+                          <CopyReplyButton
+                            key={`${draft.id}:${draft.version}`}
+                            body={draft.body}
+                            disabled={busy || saving}
+                          />
+                        )}
+                      {accessToken && (
+                        <DeleteReplyDraftControl
+                          key={`delete:${draft.id}:${draft.version}:${accessToken}`}
+                          draft={draft}
+                          accessToken={accessToken}
+                          disabled={busy || saving || editingId !== null}
+                          onSavingChange={setSaving}
+                          onRefresh={refreshDrafts}
+                          onDeleted={() => {
+                            setSavedEdit(false);
+                            setRefreshKey((current) => current + 1);
+                            section.current?.focus({ preventScroll: true });
+                          }}
+                        />
+                      )}
+                    </div>
                   )}
                   {accessToken &&
                     !draft.isOutdated &&
@@ -163,11 +197,10 @@ function ReplyDraftsContent({ accessToken, claimId }: Props) {
                         key={`review:${draft.id}:${draft.version}:${accessToken}`}
                         draft={draft}
                         accessToken={accessToken}
-                        disabled={generating || saving || editingId !== null}
+                        disabled={busy || saving || editingId !== null}
                         onSavingChange={setSaving}
                         onReviewed={() => {
                           setSavedEdit(false);
-                          setReviewRecorded(true);
                           setRefreshKey((current) => current + 1);
                         }}
                         onRefresh={refreshDrafts}
@@ -183,23 +216,29 @@ function ReplyDraftsContent({ accessToken, claimId }: Props) {
 
   return (
     <section
+      ref={section}
+      tabIndex={-1}
       aria-label="Customer reply drafts"
-      aria-busy={result.status === 'checking' || generating || saving}
-      className="mt-6 grid min-w-0 gap-3"
+      aria-busy={result.status === 'checking' || busy || saving}
+      className="mt-6 grid min-w-0 gap-3 outline-none"
     >
-      <h3>Customer reply drafts</h3>
-      <p className="text-sm text-slate-600">
-        Latest 20 saved drafts, newest first. Staff review is required before
-        use.
+      <div className="flex items-center justify-between gap-3">
+        <h3>Customer reply drafts</h3>
+        <RefreshButton
+          label="Refresh drafts"
+          loading={result.status === 'checking'}
+          disabled={result.status === 'checking' || busy || saving}
+          onClick={refreshDrafts}
+        />
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Review drafts against the claim record before use. No message is sent.
       </p>
       <Button
         type="button"
+        className="my-2 justify-self-center"
         disabled={
-          result.status !== 'ready' ||
-          generating ||
-          saving ||
-          editingId !== null ||
-          generation.state.status === 'error'
+          result.status !== 'ready' || busy || saving || editingId !== null
         }
         onClick={() => {
           void generation.generate();
@@ -210,26 +249,69 @@ function ReplyDraftsContent({ accessToken, claimId }: Props) {
       {generating && (
         <p role="status">Generating a reply draft for staff review…</p>
       )}
-      {generation.state.status === 'created' && (
-        <p role="status">Reply draft saved. Review it before use.</p>
-      )}
       {generation.state.status === 'error' && (
         <p role="alert">{generation.state.message}</p>
+      )}
+      {generation.preview && (
+        <article
+          aria-label="Unsaved reply draft"
+          className="grid w-full min-w-0 max-w-3xl justify-self-center gap-3 rounded-xl border border-border bg-surface p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <h4 className="min-w-0 flex-1 break-words font-medium">
+              {generation.preview.subject}
+            </h4>
+            <span className="rounded-full bg-surface-subtle px-2 py-1 text-xs">
+              Unsaved draft
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {generation.preview.mode === 'mock'
+              ? 'Mock reply draft'
+              : 'AI-generated reply draft'}
+          </p>
+          <ReplyDraftPreview
+            key={generation.preview.id}
+            body={generation.preview.body}
+          />
+          <details className="text-xs text-muted-foreground">
+            <summary className="w-fit cursor-pointer">
+              Sources for staff review
+            </summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {generation.preview.references.map((reference, index) => (
+                <li key={index} className="break-words">
+                  {replyDraftReferenceLabel(reference)}
+                </li>
+              ))}
+            </ul>
+          </details>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              className="h-8 px-3 text-xs"
+              disabled={busy}
+              onClick={() => void generation.save()}
+            >
+              {generation.state.status === 'saving'
+                ? 'Saving draft…'
+                : 'Save draft'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-8 px-3 text-xs"
+              disabled={busy}
+              onClick={generation.reset}
+            >
+              Discard draft
+            </Button>
+          </div>
+        </article>
       )}
       {savedEdit && (
         <p role="status">Changes saved. This draft requires review.</p>
       )}
-      {reviewRecorded && (
-        <p role="status">Reply marked as reviewed. No message was sent.</p>
-      )}
-      <Button
-        type="button"
-        variant="outline"
-        disabled={result.status === 'checking' || generating || saving}
-        onClick={refreshDrafts}
-      >
-        Refresh drafts
-      </Button>
       {content}
     </section>
   );
