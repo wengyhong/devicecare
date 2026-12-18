@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  DecisionOutcome,
   OutboxAttemptStatus,
   OutboxEvent,
   OutboxStatus,
@@ -7,6 +8,7 @@ import {
 } from '../generated/prisma/client.js';
 import { claimSubmittedEventSchema } from './claim-submitted-event.schema.js';
 import { assessmentOverdueEventSchema } from './assessment-overdue-event.schema.js';
+import { decisionRecordedEventSchema } from './decision-recorded-event.schema.js';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_DELIVERY_POLICY } from './automation-policy.js';
 import { N8nDeliveryResult } from './n8n-delivery-result.js';
@@ -29,6 +31,27 @@ export class OutboxService {
         schemaVersion: claimSubmittedEventSchema.shape.schemaVersion.value,
         payload: { storeId },
         deduplicationKey: `${eventType}:${claimId}`,
+        occurredAt,
+      },
+    });
+  }
+
+  async enqueueDecisionRecorded(
+    claimId: string,
+    storeId: string,
+    decisionId: string,
+    outcome: DecisionOutcome,
+    occurredAt: Date,
+    tx: Prisma.TransactionClient,
+  ) {
+    const eventType = decisionRecordedEventSchema.shape.type.value;
+    return await tx.outboxEvent.create({
+      data: {
+        claimId,
+        eventType,
+        schemaVersion: decisionRecordedEventSchema.shape.schemaVersion.value,
+        payload: { storeId, decisionId, outcome },
+        deduplicationKey: `${eventType}:${decisionId}`,
         occurredAt,
       },
     });

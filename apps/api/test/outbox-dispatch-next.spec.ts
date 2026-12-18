@@ -92,6 +92,45 @@ describe('Dispatch one outbox event', () => {
     expect(fail).not.toHaveBeenCalled();
   });
 
+  it('validates and dispatches a decision-recorded event through the existing leased delivery path', async () => {
+    claim.mockResolvedValue({
+      ...claimed,
+      eventType: 'decision.recorded',
+      payload: {
+        storeId: '33333333-3333-4333-8333-333333333333',
+        decisionId: '66666666-6666-4666-8666-666666666666',
+        outcome: 'REPLACEMENT',
+      },
+    });
+    await expect(service.dispatchNext()).resolves.toEqual({
+      status: 'delivered',
+      eventId: claimed.id,
+    });
+    expect(send).toHaveBeenCalledWith({
+      eventId: claimed.id,
+      type: 'decision.recorded',
+      schemaVersion: 1,
+      occurredAt: startedAt.toISOString(),
+      data: {
+        claimId: claimed.claimId,
+        storeId: '33333333-3333-4333-8333-333333333333',
+        decisionId: '66666666-6666-4666-8666-666666666666',
+        outcome: 'REPLACEMENT',
+      },
+    });
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('permanently fails an invalid decision event without calling n8n', async () => {
+    claim.mockResolvedValue({ ...claimed, eventType: 'decision.recorded' });
+    await expect(service.dispatchNext()).resolves.toMatchObject({
+      status: 'attempt_failed',
+      reason: 'invalid_event',
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
   it('returns idle without sending when no event was claimed', async () => {
     claim.mockResolvedValue(null);
     await expect(service.dispatchNext()).resolves.toEqual({ status: 'idle' });

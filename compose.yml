@@ -43,8 +43,21 @@ services:
       GENERIC_TIMEZONE: UTC
       N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: 'true'
       N8N_SECURE_COOKIE: 'false'
+      N8N_EMAIL_MODE: smtp
+      N8N_SMTP_HOST: mailpit
+      N8N_SMTP_PORT: '1025'
+      N8N_SMTP_SENDER: 'DeviceCare Local <n8n@devicecare.test>'
+      N8N_SMTP_SSL: 'false'
+      N8N_SMTP_STARTTLS: 'false'
     volumes:
       - devicecare-n8n-data:/home/node/.n8n
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    profiles: ['automation']
+    ports:
+      - '127.0.0.1:8025:8025'
+
 volumes:
   devicecare-dev-data:
   devicecare-n8n-data:

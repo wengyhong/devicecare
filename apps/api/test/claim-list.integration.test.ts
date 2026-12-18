@@ -13,6 +13,8 @@ import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import type { RecordDecisionInput } from '../src/claims/record-decision.schema.js';
 import { ClaimsService } from '../src/claims/claims.service.js';
 import { OutboxService } from '../src/automation/outbox.service.js';
+import { NotificationPreviewService } from '../src/automation/notification-preview.service.js';
+import { jest } from '@jest/globals';
 import { PrismaService } from '../src/database/prisma.service.js';
 import {
   ClaimHistoryAction,
@@ -119,6 +121,12 @@ describe('Scoped claim reads with PostgreSQL', () => {
     });
     await prisma.decision.deleteMany({ where: { claimId: { in: claimIds } } });
     await prisma.assessment.deleteMany({
+      where: { claimId: { in: claimIds } },
+    });
+    await prisma.notificationPreview.deleteMany({
+      where: { event: { claimId: { in: claimIds } } },
+    });
+    await prisma.outboxEvent.deleteMany({
       where: { claimId: { in: claimIds } },
     });
     await prisma.claim.deleteMany({ where: { id: { in: claimIds } } });
@@ -451,6 +459,38 @@ describe('Scoped claim reads with PostgreSQL', () => {
         const decision = await prisma.decision.findUniqueOrThrow({
           where: { claimId: claimIds[2] },
         });
+        const events = await prisma.outboxEvent.findMany({
+          where: { claimId: claimIds[2], eventType: 'decision.recorded' },
+        });
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+          status: 'PENDING',
+          attemptCount: 0,
+          schemaVersion: 1,
+          occurredAt: decision.createdAt,
+          deduplicationKey: `decision.recorded:${decision.id}`,
+          payload: { storeId: storeIds[1], decisionId: decision.id, outcome },
+        });
+        const previews = new NotificationPreviewService(prisma);
+        const [first, again] = await Promise.all([
+          previews.prepareStaffEmail(events[0]!.id),
+          previews.prepareStaffEmail(events[0]!.id),
+        ]);
+        expect(again).toEqual(first);
+        expect(first.email).toMatchObject({
+          audience: 'support',
+          claimPath: `/claims/${claimIds[2]}`,
+        });
+        expect(first.email.text).toContain(`Recorded outcome: ${outcome}`);
+        expect(first.email.text).not.toContain('Fictional policy excludes');
+        expect(await previews.processDecisionRecorded(events[0]!.id)).toEqual(
+          first.confirmation,
+        );
+        expect(
+          await prisma.notificationPreview.count({
+            where: { eventId: events[0]!.id },
+          }),
+        ).toBe(1);
         const isRejection = outcome === DecisionOutcome.REJECTION;
         for (const index of [0, 1, 2, 4]) {
           const details = await service.findDetails(
@@ -515,6 +555,41 @@ describe('Scoped claim reads with PostgreSQL', () => {
         });
       },
     );
+
+    it('rolls back decision, history and claim when outbox insertion fails', async () => {
+      const before = await prisma.claim.findUniqueOrThrow({
+        where: { id: claimIds[2] },
+      });
+      const outbox = new OutboxService();
+      const original = outbox.enqueueDecisionRecorded.bind(outbox);
+      const failure = new Error('Fictional failure after event insertion');
+      jest
+        .spyOn(outbox, 'enqueueDecisionRecorded')
+        .mockImplementation(async (...args) => {
+          await original(...args);
+          throw failure;
+        });
+      const failing = new ClaimsService(prisma, 14, outbox);
+      await expect(
+        failing.recordDecision(
+          claimIds[2],
+          request(DecisionOutcome.REPAIR),
+          access(4, []),
+        ),
+      ).rejects.toBe(failure);
+      expect(
+        await prisma.claim.findUniqueOrThrow({ where: { id: claimIds[2] } }),
+      ).toEqual(before);
+      expect(
+        await prisma.decision.count({ where: { claimId: claimIds[2] } }),
+      ).toBe(0);
+      expect(
+        await prisma.claimHistory.count({ where: { claimId: claimIds[2] } }),
+      ).toBe(3);
+      expect(
+        await prisma.outboxEvent.count({ where: { claimId: claimIds[2] } }),
+      ).toBe(0);
+    });
 
     it('requires a real completed assessment even if the claim status is Decision Pending', async () => {
       await expect(
@@ -726,6 +801,18 @@ describe('Scoped claim reads with PostgreSQL', () => {
       expect(saved.resolvedAt === null).toBe(
         decision.outcome !== DecisionOutcome.REJECTION,
       );
+      const decisionEvents = await prisma.outboxEvent.findMany({
+        where: { claimId: claimIds[2], eventType: 'decision.recorded' },
+      });
+      expect(decisionEvents).toHaveLength(1);
+      expect(decisionEvents[0]).toMatchObject({
+        deduplicationKey: `decision.recorded:${decision.id}`,
+        payload: {
+          storeId: storeIds[1],
+          decisionId: decision.id,
+          outcome: decision.outcome,
+        },
+      });
       const history = await service.findHistory(claimIds[2], access(4, []));
       expect(history).toHaveLength(4);
       expect(history[0].changes).toEqual({

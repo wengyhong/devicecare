@@ -41,6 +41,7 @@ describe('POST /api/claims/:id/decision', () => {
     version: number;
     assessment: { id: string } | null;
     decision: { id: string } | null;
+    purchaseRecord: { storeId: string };
   };
   const claim: DecisionClaim = {
     id,
@@ -48,6 +49,7 @@ describe('POST /api/claims/:id/decision', () => {
     version: 5,
     assessment: { id: '66666666-6666-4666-8666-666666666666' },
     decision: null,
+    purchaseRecord: { storeId: '77777777-7777-4777-8777-777777777777' },
   };
   const now = Math.floor(Date.now() / 1000);
   const claims: SupabaseTokenClaims = {
@@ -77,11 +79,13 @@ describe('POST /api/claims/:id/decision', () => {
         data: DecisionData;
       }) => Promise<DecisionData & { id: string; createdAt: Date }>
     >();
+  const createOutbox = jest.fn<(query: unknown) => Promise<unknown>>();
   const createHistory = jest.fn<(query: unknown) => Promise<unknown>>();
   const tx = {
     claim: { findUnique: findClaim, updateMany },
     decision: { create: createDecision },
     claimHistory: { create: createHistory },
+    outboxEvent: { create: createOutbox },
   };
   const transaction =
     jest.fn<
@@ -101,6 +105,7 @@ describe('POST /api/claims/:id/decision', () => {
       createdAt,
       internalMetadata: 'Fictional private field',
     }));
+    createOutbox.mockReset().mockResolvedValue({});
     createHistory.mockReset().mockResolvedValue({});
     transaction
       .mockReset()

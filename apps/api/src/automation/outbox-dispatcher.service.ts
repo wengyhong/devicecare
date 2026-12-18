@@ -9,6 +9,8 @@ import type { OutboxDispatchResult } from './outbox-dispatch-result.js';
 import type { ClaimSubmittedEvent } from './claim-submitted-event.schema.js';
 import { AssessmentOverdueEvent } from './assessment-overdue-event.schema.js';
 import { toAssessmentOverdueEvent } from './to-assessment-overdue-event.js';
+import { toDecisionRecordedEvent } from './to-decision-recorded-event.js';
+import type { DecisionRecordedEvent } from './decision-recorded-event.schema.js';
 
 @Injectable()
 export class OutboxDispatcherService {
@@ -164,10 +166,13 @@ export class OutboxDispatcherService {
     }
 
     const eventId = nextEvent.id;
-    let event: ClaimSubmittedEvent | AssessmentOverdueEvent;
+    let event:
+      ClaimSubmittedEvent | AssessmentOverdueEvent | DecisionRecordedEvent;
     try {
       if (nextEvent.eventType === 'assessment.overdue')
         event = toAssessmentOverdueEvent(nextEvent);
+      else if (nextEvent.eventType === 'decision.recorded')
+        event = toDecisionRecordedEvent(nextEvent);
       else event = toClaimSubmittedEvent(nextEvent);
     } catch (error) {
       if (!(error instanceof BadRequestException)) throw error;

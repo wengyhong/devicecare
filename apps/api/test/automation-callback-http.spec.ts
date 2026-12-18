@@ -27,6 +27,10 @@ describe('Automation callback HTTP boundary through AppModule', () => {
     jest.fn<NotificationPreviewService['processSubmission']>();
   const processAssessmentOverdue =
     jest.fn<NotificationPreviewService['processAssessmentOverdue']>();
+  const processDecisionRecorded =
+    jest.fn<NotificationPreviewService['processDecisionRecorded']>();
+  const prepareStaffEmail =
+    jest.fn<NotificationPreviewService['prepareStaffEmail']>();
   const path = '/api/internal/automation/claim-submitted';
   const overduePath = '/api/internal/automation/assessment-overdue';
   let app: INestApplication | undefined;
@@ -48,7 +52,12 @@ describe('Automation callback HTTP boundary through AppModule', () => {
       .overrideProvider(PrismaService)
       .useValue({})
       .overrideProvider(NotificationPreviewService)
-      .useValue({ processSubmission, processAssessmentOverdue })
+      .useValue({
+        processSubmission,
+        processAssessmentOverdue,
+        processDecisionRecorded,
+        prepareStaffEmail,
+      })
       .compile();
     app = module.createNestApplication({ logger: false });
     app.setGlobalPrefix('api');
@@ -59,10 +68,77 @@ describe('Automation callback HTTP boundary through AppModule', () => {
     app = undefined;
     processSubmission.mockReset().mockResolvedValue(confirmation);
     processAssessmentOverdue.mockReset().mockResolvedValue(confirmation);
+    processDecisionRecorded.mockReset().mockResolvedValue(confirmation);
+    prepareStaffEmail.mockReset().mockResolvedValue({
+      confirmation,
+      email: {
+        audience: 'support',
+        storeId: eventId,
+        subject: 'Fictional decision',
+        text: 'Fictional notification',
+        claimPath: `/claims/${eventId}`,
+      },
+    });
   });
   afterEach(async () => {
     await app?.close();
   });
+
+  describe.each(['decision-recorded', 'staff-email'])(
+    '%s endpoint',
+    (route) => {
+      const url = `/api/internal/automation/${route}`;
+      const handler = () =>
+        route === 'staff-email' ? prepareStaffEmail : processDecisionRecorded;
+      it('uses the authenticated callback and only the stored event ID', async () => {
+        await start();
+        const response = await request(app!.getHttpServer())
+          .post(url)
+          .set('Authorization', `Bearer ${secret}`)
+          .send({ eventId })
+          .expect(200);
+        expect(handler()).toHaveBeenCalledWith(eventId);
+        expect(response.body).toEqual(
+          route === 'staff-email'
+            ? await prepareStaffEmail.mock.results[0]!.value
+            : confirmation,
+        );
+      });
+      it.each([undefined, 'Bearer wrong-secret'])(
+        'rejects missing or incorrect authentication: %s',
+        async (authorization) => {
+          await start();
+          const req = request(app!.getHttpServer()).post(url);
+          if (authorization) req.set('Authorization', authorization);
+          await req.send({ eventId }).expect(401);
+          expect(handler()).not.toHaveBeenCalled();
+        },
+      );
+      it('returns 503 when callbacks are disabled', async () => {
+        await start(null);
+        await request(app!.getHttpServer())
+          .post(url)
+          .set('Authorization', `Bearer ${secret}`)
+          .send({ eventId })
+          .expect(503);
+        expect(handler()).not.toHaveBeenCalled();
+      });
+      it.each([
+        {},
+        { eventId: 'invalid' },
+        { eventId, to: 'attacker@example.com' },
+        { eventId, outcome: 'REPAIR' },
+      ])('rejects invalid or browser-supplied email data %#', async (body) => {
+        await start();
+        await request(app!.getHttpServer())
+          .post(url)
+          .set('Authorization', `Bearer ${secret}`)
+          .send(body)
+          .expect(400);
+        expect(handler()).not.toHaveBeenCalled();
+      });
+    },
+  );
 
   it('returns the overdue preview confirmation and calls the overdue service with only the event ID', async () => {
     await start();

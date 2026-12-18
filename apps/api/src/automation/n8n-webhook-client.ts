@@ -9,6 +9,7 @@ import { N8nDeliveryResult } from './n8n-delivery-result.js';
 import { getN8nResponseResult } from './n8n-response-result.js';
 import type { DeliveryFailureReason } from './n8n-delivery-result.js';
 import { AssessmentOverdueEvent } from './assessment-overdue-event.schema.js';
+import type { DecisionRecordedEvent } from './decision-recorded-event.schema.js';
 @Injectable()
 export class N8NWebhookClient {
   constructor(
@@ -17,7 +18,7 @@ export class N8NWebhookClient {
   ) {}
 
   async send(
-    event: ClaimSubmittedEvent | AssessmentOverdueEvent,
+    event: ClaimSubmittedEvent | AssessmentOverdueEvent | DecisionRecordedEvent,
   ): Promise<N8nDeliveryResult> {
     if (this.configuration === null) {
       return {

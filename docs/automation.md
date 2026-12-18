@@ -1,5 +1,7 @@
 # Milestone 7 automation checkpoint
 
+**18 December follow-up:** decision-recorded backend events and local staff-email workflow exports are implemented. See [local staff email setup and delivery guarantees](staff-email-automation.md). The developer confirmed live submission-to-Admin and decision-to-Support email delivery through Mailpit, plus recovery after a Mailpit outage without losing the claim. The older checkpoint below describes preview-only delivery; the linked follow-up records current evidence and limitations.
+
 Milestone 7 implementation and local verification were completed on **15 December 2026**. This document includes the admin and manual-retry work verified on **14 December 2026**, following the [earlier outbox checkpoint](permissions.md#automation-checkpoint-evidence).
 
 ## Implemented behaviour
@@ -60,17 +62,17 @@ The outbox worker delivers the event to n8n and handles retries. The shared webh
 
 ## Import the local n8n workflow
 
-The [DeviceCare workflow export](../workflows/n8n/devicecare-automation.json) contains both branches and was tested with local Docker n8n **3.5.6**. It imports inactive, with no credential values or instance-specific credential references.
+The [preview-only workflow export](../workflows/n8n/devicecare-automation.json) now contains submission, overdue and decision branches. The original submission/overdue branches were tested with local Docker n8n **3.5.6**; this is not a claim of a fresh live test of the added decision preview branch. It imports inactive, without credentials. For staff email delivery, use the separate [staff email workflow and current setup guide](staff-email-automation.md).
 
 1. Start the local services with `docker compose --profile automation up -d db-dev n8n`. In the n8n editor, import the JSON into a new workflow.
-2. Create two separate **Header Auth** credentials. Set the header name to `Authorization` and the value to `Bearer ` followed by the corresponding secret. Select the outbound API credential on the **Webhook** node and the callback credential on **both HTTP Request nodes**.
+2. Create two separate **Header Auth** credentials. Set the header name to `Authorization` and the value to `Bearer ` followed by the corresponding secret. Select the outbound API credential on **Webhook** and the callback credential on **HTTP Request**, **HTTP Request1**, and **Prepare decision preview**.
 
-   | n8n credential name          | Nodes                   | Secret in `apps/api/.env`    |
-   | ---------------------------- | ----------------------- | ---------------------------- |
-   | `DeviceCare — NestJS to n8n` | Webhook                 | `N8N_WEBHOOK_SECRET`         |
-   | `DeviceCare — n8n to NestJS` | Both HTTP Request nodes | `AUTOMATION_CALLBACK_SECRET` |
+   | n8n credential name          | Nodes                    | Secret in `apps/api/.env`    |
+   | ---------------------------- | ------------------------ | ---------------------------- |
+   | `DeviceCare — NestJS to n8n` | Webhook                  | `N8N_WEBHOOK_SECRET`         |
+   | `DeviceCare — n8n to NestJS` | All three callback nodes | `AUTOMATION_CALLBACK_SECRET` |
 
-3. Check the two HTTP Request URLs. The Docker development export targets `http://host.docker.internal:3001/api/internal/automation/claim-submitted` and `http://host.docker.internal:3001/api/internal/automation/assessment-overdue`. Both send a JSON body containing only `eventId`.
+3. Check all three callback URLs. The export uses the confirmed local API port **4001** at `http://host.docker.internal:4001/api/internal/automation/`, with paths `claim-submitted`, `assessment-overdue`, and `decision-recorded`. Adjust the port if your environment differs. Each sends a JSON body containing only `eventId`.
 4. To test the imported copy, use a distinct webhook path such as `devicecare-import-test`, start a test execution, and POST a known stored event to the test URL. Repeat for both event types and compare the returned `notificationId` to the saved preview. Leave test copies unpublished.
 5. When ready to use the workflow for local delivery, publish the intended workflow. Set `N8N_WEBHOOK_URL` in `apps/api/.env` to its production URL, for example `http://127.0.0.1:5678/webhook/devicecare-claim-submitted`, and restart the API. The delivery and scan workers start when webhook delivery is configured.
 

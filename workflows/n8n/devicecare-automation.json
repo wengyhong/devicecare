@@ -19,7 +19,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:3001/api/internal/automation/claim-submitted",
+        "url": "http://host.docker.internal:4001/api/internal/automation/claim-submitted",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -110,6 +110,30 @@
               },
               "renameOutput": true,
               "outputKey": "Assessment Overdue"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.type }}",
+                    "rightValue": "decision.recorded",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "e7aed531-d8fa-4d27-b2ff-e7b9e6a21f0b"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Decision Recorded"
             }
           ]
         },
@@ -124,7 +148,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://host.docker.internal:3001/api/internal/automation/assessment-overdue",
+        "url": "http://host.docker.internal:4001/api/internal/automation/assessment-overdue",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -150,6 +174,36 @@
       "position": [272, 176],
       "id": "2968330f-2b36-433d-bcef-bf60a060897b",
       "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4001/api/internal/automation/decision-recorded",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "eventId",
+              "value": "={{ $json.body.eventId }}"
+            }
+          ]
+        },
+        "options": {
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "timeout": 5000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [272, 384],
+      "id": "3d28ae30-57e5-474f-98fd-dc4a0fe6d0af",
+      "name": "Prepare decision preview"
     }
   ],
   "pinData": {},
@@ -191,10 +245,28 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Prepare decision preview",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
     "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare decision preview": {
       "main": [
         [
           {

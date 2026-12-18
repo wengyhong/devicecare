@@ -39,4 +39,24 @@ export class AutomationCallbackController {
       input.eventId,
     );
   }
+
+  @Post('decision-recorded')
+  @HttpCode(HttpStatus.OK)
+  processDecisionRecorded(
+    @Body(new ZodValidationPipe(processSubmissionSchema))
+    input: ProcessSubmissionInput,
+  ): Promise<DeliveryConfirmation> {
+    return this.notificationPreviewService.processDecisionRecorded(
+      input.eventId,
+    );
+  }
+
+  @Post('staff-email')
+  @HttpCode(HttpStatus.OK)
+  prepareStaffEmail(
+    @Body(new ZodValidationPipe(processSubmissionSchema))
+    input: ProcessSubmissionInput,
+  ) {
+    return this.notificationPreviewService.prepareStaffEmail(input.eventId);
+  }
 }

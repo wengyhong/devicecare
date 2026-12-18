@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 
@@ -7,6 +11,9 @@ import type { DeliveryConfirmation } from './delivery-confirmation.schema.js';
 import { toClaimSubmittedEvent } from './to-claim-submitted-event.js';
 import { AssessmentOverdueEvent } from './assessment-overdue-event.schema.js';
 import { toAssessmentOverdueEvent } from './to-assessment-overdue-event.js';
+import { toDecisionRecordedEvent } from './to-decision-recorded-event.js';
+import type { DecisionRecordedEvent } from './decision-recorded-event.schema.js';
+import { buildStaffNotificationEmail } from './staff-notification-email.js';
 
 @Injectable()
 export class NotificationPreviewService {
@@ -80,6 +87,60 @@ export class NotificationPreviewService {
         isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
       },
     );
+  }
+
+  private async saveStaffPreview(
+    event: ClaimSubmittedEvent | DecisionRecordedEvent,
+    tx: Prisma.TransactionClient,
+  ) {
+    const email = buildStaffNotificationEmail(event);
+    await tx.notificationPreview.createMany({
+      data: [
+        {
+          eventId: event.eventId,
+          title: email.subject,
+          body: `${email.text}\n\nClaim path: ${email.claimPath}`,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    const preview = await tx.notificationPreview.findUniqueOrThrow({
+      where: { eventId: event.eventId },
+    });
+    const confirmation: DeliveryConfirmation = {
+      eventId: event.eventId,
+      status: 'processed',
+      notificationId: preview.id,
+    };
+    return { confirmation, email };
+  }
+
+  async processDecisionRecorded(
+    eventId: string,
+  ): Promise<DeliveryConfirmation> {
+    return this.prisma.$transaction(async (tx) => {
+      const event = toDecisionRecordedEvent(
+        await this.findEventRow(eventId, tx),
+      );
+      return (await this.saveStaffPreview(event, tx)).confirmation;
+    });
+  }
+
+  // Returns content only: n8n performs SMTP delivery after this transaction commits.
+  async prepareStaffEmail(eventId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const row = await this.findEventRow(eventId, tx);
+      if (
+        row.eventType !== 'claim.submitted' &&
+        row.eventType !== 'decision.recorded'
+      )
+        throw new BadRequestException('Invalid staff email event');
+      const event =
+        row.eventType === 'claim.submitted'
+          ? toClaimSubmittedEvent(row)
+          : toDecisionRecordedEvent(row);
+      return this.saveStaffPreview(event, tx);
+    });
   }
 
   async processAssessmentOverdue(

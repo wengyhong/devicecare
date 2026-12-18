@@ -30,6 +30,7 @@ describe('Claim eligibility for recording a decision', () => {
     version: number;
     assessment: { id: string } | null;
     decision: { id: string } | null;
+    purchaseRecord: { storeId: string };
   };
   const claim: DecisionClaim = {
     id: claimId,
@@ -37,6 +38,7 @@ describe('Claim eligibility for recording a decision', () => {
     version: 5,
     assessment: { id: '33333333-3333-4333-8333-333333333333' },
     decision: null,
+    purchaseRecord: { storeId: '77777777-7777-4777-8777-777777777777' },
   };
   const query = {
     where: { id: claimId },
@@ -46,6 +48,7 @@ describe('Claim eligibility for recording a decision', () => {
       version: true,
       assessment: { select: { id: true } },
       decision: { select: { id: true } },
+      purchaseRecord: { select: { storeId: true } },
     },
   };
   const findUnique =

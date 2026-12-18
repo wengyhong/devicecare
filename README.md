@@ -421,6 +421,8 @@ At the **11 December** checkpoint, the backend regression suite passed **2,335 t
 
 The **15 December** [automation completion checkpoint](docs/automation.md) covers the admin event list, attempt history, audited manual retries, notification preview inbox, and scheduled overdue follow-ups. A local scan delivered an overdue follow-up, and a subsequent scan kept the count at one. Both branches of the [portable n8n workflow](workflows/n8n/devicecare-automation.json) were tested after a clean import. Deployed automation remains unverified.
 
+The **18 December** [local staff email follow-up](docs/staff-email-automation.md) adds submission notices to Admin for assessor assignment and decision notices to Support. The developer verified both through Docker n8n and Mailpit, including claim saving during an inbox outage and later email recovery. The new workflow export contains no credentials; real recipient routing and external delivery remain unverified. SMTP retries may produce duplicate email.
+
 ## Milestone 8: AI assistance
 
 Staff can generate scoped claim summaries. Support staff within assigned stores and Admin can generate, edit, and explicitly review saved customer reply drafts. Gemini runs exclusively through NestJS, with a credential-free mock mode, structured output validation, and checks that reply references were supplied. Editing clears approval; changed claims make old drafts outdated. Neither generation nor human review sends messages or changes claim decisions.

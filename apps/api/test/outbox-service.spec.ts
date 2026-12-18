@@ -2,6 +2,72 @@ import 'reflect-metadata';
 import { describe, expect, it, jest } from '@jest/globals';
 import { OutboxService } from '../src/automation/outbox.service.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
+import { DecisionOutcome } from '../src/generated/prisma/enums.js';
+
+describe('Decision-recorded outbox enqueue', () => {
+  const claimId = '11111111-1111-4111-8111-111111111111';
+  const storeId = '22222222-2222-4222-8222-222222222222';
+  const decisionId = '33333333-3333-4333-8333-333333333333';
+  const occurredAt = new Date('2026-12-18T04:00:00.123Z');
+
+  it.each(Object.values(DecisionOutcome))(
+    'enqueues %s in the supplied transaction with a stable decision key',
+    async (outcome) => {
+      const saved = { id: 'fictional-event' };
+      const create = jest
+        .fn<(query: unknown) => Promise<typeof saved>>()
+        .mockResolvedValue(saved);
+      const tx = {
+        outboxEvent: { create },
+      } as unknown as Prisma.TransactionClient;
+
+      await expect(
+        new OutboxService().enqueueDecisionRecorded(
+          claimId,
+          storeId,
+          decisionId,
+          outcome,
+          occurredAt,
+          tx,
+        ),
+      ).resolves.toBe(saved);
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledWith({
+        data: {
+          claimId,
+          eventType: 'decision.recorded',
+          schemaVersion: 1,
+          payload: { storeId, decisionId, outcome },
+          deduplicationKey: `decision.recorded:${decisionId}`,
+          occurredAt,
+        },
+      });
+    },
+  );
+
+  it('propagates an insertion failure to the calling transaction', async () => {
+    const failure = new Error('Fictional decision event insertion failure');
+    const create = jest
+      .fn<(query: unknown) => Promise<never>>()
+      .mockRejectedValue(failure);
+    const tx = {
+      outboxEvent: { create },
+    } as unknown as Prisma.TransactionClient;
+
+    await expect(
+      new OutboxService().enqueueDecisionRecorded(
+        claimId,
+        storeId,
+        decisionId,
+        DecisionOutcome.REJECTION,
+        occurredAt,
+        tx,
+      ),
+    ).rejects.toBe(failure);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('Outbox enqueue failure handling', () => {
   it('propagates the supplied transaction failure instead of reporting an enqueue success', async () => {

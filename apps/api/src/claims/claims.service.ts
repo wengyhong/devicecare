@@ -542,6 +542,7 @@ export class ClaimsService {
         version: true,
         assessment: { select: { id: true } },
         decision: { select: { id: true } },
+        purchaseRecord: { select: { storeId: true } },
       },
     });
 
@@ -752,6 +753,14 @@ export class ClaimsService {
           },
         },
       });
+      await this.outbox.enqueueDecisionRecorded(
+        claim.id,
+        claim.purchaseRecord.storeId,
+        decision.id,
+        decision.outcome,
+        decision.createdAt,
+        tx,
+      );
       return {
         id: claim.id,
         status: nextStatus,

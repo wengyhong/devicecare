@@ -36,6 +36,7 @@ describe('Record decision transaction', () => {
     version: number;
     assessment: { id: string } | null;
     decision: { id: string } | null;
+    purchaseRecord: { storeId: string };
   };
   const claim: DecisionClaim = {
     id: claimId,
@@ -43,6 +44,7 @@ describe('Record decision transaction', () => {
     version: 5,
     assessment: { id: '33333333-3333-4333-8333-333333333333' },
     decision: null,
+    purchaseRecord: { storeId: '77777777-7777-4777-8777-777777777777' },
   };
   type DecisionData = {
     claimId: string;
@@ -64,11 +66,13 @@ describe('Record decision transaction', () => {
         data: DecisionData;
       }) => Promise<DecisionData & { id: string; createdAt: Date }>
     >();
+  const createOutbox = jest.fn<(query: unknown) => Promise<unknown>>();
   const createHistory = jest.fn<(query: unknown) => Promise<unknown>>();
   const tx = {
     claim: { findUnique, updateMany },
     decision: { create: createDecision },
     claimHistory: { create: createHistory },
+    outboxEvent: { create: createOutbox },
   };
   const transaction =
     jest.fn<
@@ -86,6 +90,7 @@ describe('Record decision transaction', () => {
       id: decisionId,
       createdAt: instant,
     }));
+    createOutbox.mockReset().mockResolvedValue({});
     createHistory.mockReset().mockResolvedValue({});
     transaction
       .mockReset()
@@ -105,6 +110,7 @@ describe('Record decision transaction', () => {
     await module?.close();
   });
   function expectNoWrites() {
+    expect(createOutbox).not.toHaveBeenCalled();
     expect(updateMany).not.toHaveBeenCalled();
     expect(createDecision).not.toHaveBeenCalled();
     expect(createHistory).not.toHaveBeenCalled();
@@ -169,6 +175,7 @@ describe('Record decision transaction', () => {
           version: true,
           assessment: { select: { id: true } },
           decision: { select: { id: true } },
+          purchaseRecord: { select: { storeId: true } },
         },
       });
       expect(updateMany).toHaveBeenCalledWith({
@@ -203,6 +210,24 @@ describe('Record decision transaction', () => {
           },
         },
       });
+      expect(createOutbox).toHaveBeenCalledTimes(1);
+      expect(createOutbox).toHaveBeenCalledWith({
+        data: {
+          claimId,
+          eventType: 'decision.recorded',
+          schemaVersion: 1,
+          payload: {
+            storeId: claim.purchaseRecord.storeId,
+            decisionId,
+            outcome: decision.outcome,
+          },
+          deduplicationKey: `decision.recorded:${decisionId}`,
+          occurredAt: decision.createdAt,
+        },
+      });
+      expect(createHistory.mock.invocationCallOrder[0]).toBeLessThan(
+        createOutbox.mock.invocationCallOrder[0]!,
+      );
       expect(updateMany).toHaveBeenCalledTimes(1);
       expect(createDecision).toHaveBeenCalledTimes(1);
       expect(createHistory).toHaveBeenCalledTimes(1);
@@ -297,10 +322,11 @@ describe('Record decision transaction', () => {
     expect(createDecision).not.toHaveBeenCalled();
     expect(createHistory).not.toHaveBeenCalled();
   });
-  it.each(['read', 'update', 'decision', 'history'])(
+  it.each(['read', 'update', 'decision', 'history', 'outbox'])(
     'rejects the transaction callback on a %s failure',
     async (stage) => {
       const failure = new Error('Fictional database failure');
+      if (stage === 'outbox') createOutbox.mockRejectedValue(failure);
       if (stage === 'read') findUnique.mockRejectedValue(failure);
       if (stage === 'update') updateMany.mockRejectedValue(failure);
       if (stage === 'decision') createDecision.mockRejectedValue(failure);
@@ -311,7 +337,9 @@ describe('Record decision transaction', () => {
       if (stage === 'read') expect(updateMany).not.toHaveBeenCalled();
       if (stage === 'read' || stage === 'update')
         expect(createDecision).not.toHaveBeenCalled();
-      if (stage !== 'history') expect(createHistory).not.toHaveBeenCalled();
+      if (stage !== 'history' && stage !== 'outbox')
+        expect(createHistory).not.toHaveBeenCalled();
+      if (stage !== 'outbox') expect(createOutbox).not.toHaveBeenCalled();
     },
   );
 });
