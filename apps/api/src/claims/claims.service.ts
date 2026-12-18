@@ -542,7 +542,7 @@ export class ClaimsService {
         version: true,
         assessment: { select: { id: true } },
         decision: { select: { id: true } },
-        purchaseRecord: { select: { storeId: true } },
+        purchaseRecordId: true,
       },
     });
 
@@ -563,7 +563,20 @@ export class ClaimsService {
     if (claim.decision !== null) {
       throw new ConflictException('A decision has already been recorded');
     }
-    return claim;
+    // Keep relation reads sequential: Prisma's three-relation query can queue
+    // concurrent work on the transaction's single PostgreSQL connection.
+    const purchaseRecord = await database.purchaseRecord.findUniqueOrThrow({
+      where: { id: claim.purchaseRecordId },
+      select: { storeId: true },
+    });
+    return {
+      id: claim.id,
+      status: claim.status,
+      version: claim.version,
+      assessment: claim.assessment,
+      decision: claim.decision,
+      purchaseRecord,
+    };
   }
 
   async findClaimForActionCompletion(

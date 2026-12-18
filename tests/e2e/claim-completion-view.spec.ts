@@ -81,7 +81,7 @@ for (const status of ['ACTION_IN_PROGRESS', 'RESOLVED']) {
     await expect(
       page
         .getByRole('region', { name: 'Claim details', exact: true })
-        .locator(':scope > .claim-record > dl'),
+        .getByRole('group', { name: 'Claim facts', exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole('region', { name: 'Action completion', exact: true }),

@@ -15,7 +15,11 @@ import type { ReplyDraftContext } from '../src/ai/reply-draft-generator.js';
 import { REPLY_DRAFT_POLICY } from '../src/ai/reply-draft-policy.js';
 import { REPLY_DRAFT_INSTRUCTIONS } from '../src/ai/reply-draft-prompt.js';
 import { replyDraftContentJsonSchema } from '../src/ai/reply-draft.schema.js';
-import { ClaimStatus, ClaimType } from '../src/generated/prisma/enums.js';
+import {
+  ClaimStatus,
+  ClaimType,
+  DecisionOutcome,
+} from '../src/generated/prisma/enums.js';
 
 describe('Gemini reply-draft generator', () => {
   const configuration: AiConfiguration = {
@@ -69,6 +73,33 @@ describe('Gemini reply-draft generator', () => {
           schema: replyDraftContentJsonSchema,
         },
       },
+      { timeout_ms: 10_000 },
+    );
+  });
+
+  it('supplies separate resolved status and rejection outcome with instructions to preserve that distinction', async () => {
+    const rejectedContext: ReplyDraftContext = {
+      ...context,
+      status: ClaimStatus.RESOLVED,
+      assessment: { findings: 'Nothing found' },
+      decision: {
+        outcome: DecisionOutcome.REJECTION,
+        rejectionReason: 'Nothing found',
+      },
+    };
+
+    await generator.generate(rejectedContext);
+
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: JSON.stringify({
+          claim: rejectedContext,
+          policy: REPLY_DRAFT_POLICY,
+        }),
+        system_instruction: expect.stringMatching(
+          /Keep claim status separate from decision outcome\.[\s\S]*Never describe a decision as resolved\./,
+        ),
+      }),
       { timeout_ms: 10_000 },
     );
   });

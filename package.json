@@ -15,7 +15,10 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "npm run test -w @devicecare/api"
+    "test": "npm run test -w @devicecare/api",
+    "test:journeys": "npm run journey:prepare -w @devicecare/api && playwright test --config playwright.journeys.config.ts",
+    "journey:cleanup": "npm run build -w @devicecare/api && npm run journey:cleanup -w @devicecare/api",
+    "typecheck:journeys": "tsc -p tsconfig.journeys.json"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
