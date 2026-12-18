@@ -6,7 +6,7 @@ Review date: **16 December 2026**. All verification records and policies are fic
 
 Staff can generate scoped claim summaries. Authorised Support staff and Admin can generate, read, edit, and explicitly review saved customer replies. NestJS performs authentication, scope checks, fact selection, provider calls, validation, and persistence. Provider credentials remain server-side. Mock mode is available without a Gemini key.
 
-The selected model is `gemini-3.1-flash-lite`, using the pinned `@google/genai` SDK. The current prompts are `claim-summary-v3` and `reply-draft-v3`; reply generation receives the fictional excerpt `devicecare-sample-v1`. See [AI setup, behaviour, and evaluation](ai-assistance.md) for details.
+The selected model is `gemini-3.1-flash-lite`, using the pinned `@google/genai` SDK. The current prompts are `claim-summary-v3` and `reply-draft-v4` (updated during Milestone 9); reply generation receives the fictional excerpt `devicecare-sample-v1`. See [AI setup, behaviour, and evaluation](ai-assistance.md) for details.
 
 Summaries are transient. Reply generation now produces a temporary preview, and staff explicitly select Save draft to persist it. Saved drafts retain current content, structured references, generating staff ID, mode/model/prompt/policy metadata, source claim version, draft version, current review attribution, and timestamps. Multiple drafts for a claim can be reviewed independently. There is no selected final reply or message-delivery operation.
 

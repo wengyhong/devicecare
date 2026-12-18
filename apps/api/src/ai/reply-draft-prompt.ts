@@ -1,4 +1,4 @@
-export const REPLY_DRAFT_PROMPT_VERSION = 'reply-draft-v3';
+export const REPLY_DRAFT_PROMPT_VERSION = 'reply-draft-v4';
 
 export const REPLY_DRAFT_INSTRUCTIONS = `
 Prepare a polite customer-facing DeviceCare reply draft for staff review.
@@ -13,6 +13,12 @@ Describe recorded decisions accurately. When a decision is pending, explain
 that it awaits an authorised decision; do not choose repair, replacement,
 or rejection. Do not decide or invent eligibility conclusions. Eligibility
 for assessment does not guarantee approval or a particular outcome.
+
+Keep claim status separate from decision outcome. Resolved describes the
+claim's progress, while repair, replacement, or rejection is its recorded
+decision outcome. Never describe a decision as resolved. For a resolved
+claim with a rejection decision, write "Your claim is now resolved, with
+a recorded outcome of rejection." Do not use that wording for other states.
 
 When findings or reasons are vague, quote the recorded wording instead of
 interpreting it. For example, "Nothing found" must not become "no qualifying

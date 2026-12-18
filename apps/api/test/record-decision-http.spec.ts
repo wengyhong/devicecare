@@ -41,7 +41,7 @@ describe('POST /api/claims/:id/decision', () => {
     version: number;
     assessment: { id: string } | null;
     decision: { id: string } | null;
-    purchaseRecord: { storeId: string };
+    purchaseRecordId: string;
   };
   const claim: DecisionClaim = {
     id,
@@ -49,7 +49,7 @@ describe('POST /api/claims/:id/decision', () => {
     version: 5,
     assessment: { id: '66666666-6666-4666-8666-666666666666' },
     decision: null,
-    purchaseRecord: { storeId: '77777777-7777-4777-8777-777777777777' },
+    purchaseRecordId: '88888888-8888-4888-8888-888888888888',
   };
   const now = Math.floor(Date.now() / 1000);
   const claims: SupabaseTokenClaims = {
@@ -70,6 +70,8 @@ describe('POST /api/claims/:id/decision', () => {
   const verify = jest.fn<(token: string) => Promise<SupabaseTokenClaims>>();
   const findStaff =
     jest.fn<(query: unknown) => Promise<typeof profile | null>>();
+  const purchase = { storeId: '77777777-7777-4777-8777-777777777777' };
+  const findPurchase = jest.fn<(query: unknown) => Promise<typeof purchase>>();
   const findClaim =
     jest.fn<(query: unknown) => Promise<DecisionClaim | null>>();
   const updateMany = jest.fn<(query: unknown) => Promise<{ count: number }>>();
@@ -84,6 +86,7 @@ describe('POST /api/claims/:id/decision', () => {
   const tx = {
     claim: { findUnique: findClaim, updateMany },
     decision: { create: createDecision },
+    purchaseRecord: { findUniqueOrThrow: findPurchase },
     claimHistory: { create: createHistory },
     outboxEvent: { create: createOutbox },
   };
@@ -95,6 +98,7 @@ describe('POST /api/claims/:id/decision', () => {
 
   beforeEach(async () => {
     app = undefined;
+    findPurchase.mockReset().mockResolvedValue(purchase);
     verify.mockReset().mockResolvedValue(claims);
     findStaff.mockReset().mockResolvedValue(profile);
     findClaim.mockReset().mockResolvedValue({ ...claim });

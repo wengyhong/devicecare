@@ -14,7 +14,10 @@
     "test:database": "npm run build && node dist/test/prepare-database.js && node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --config jest.database.config.js --runInBand",
     "provision:demo-staff": "npm run build && node dist/src/database/provision-demo-staff.js",
     "assign:demo-staff-store": "npm run build && node dist/src/database/assign-demo-staff-store.js",
-    "cleanup:attachments": "npm run build && node dist/src/attachments/cleanup.js"
+    "cleanup:attachments": "npm run build && node dist/src/attachments/cleanup.js",
+    "journey:prepare": "npm run build && node dist/test/prepare-database.js",
+    "journey:server": "node dist/test/journeys/server.js",
+    "journey:cleanup": "node dist/test/journeys/cleanup.js"
   },
   "dependencies": {
     "@google/genai": "3.9.0",

@@ -30,7 +30,7 @@ describe('Claim eligibility for recording a decision', () => {
     version: number;
     assessment: { id: string } | null;
     decision: { id: string } | null;
-    purchaseRecord: { storeId: string };
+    purchaseRecordId: string;
   };
   const claim: DecisionClaim = {
     id: claimId,
@@ -38,6 +38,14 @@ describe('Claim eligibility for recording a decision', () => {
     version: 5,
     assessment: { id: '33333333-3333-4333-8333-333333333333' },
     decision: null,
+    purchaseRecordId: '88888888-8888-4888-8888-888888888888',
+  };
+  const eligibleClaim = {
+    id: claim.id,
+    status: claim.status,
+    version: claim.version,
+    assessment: claim.assessment,
+    decision: claim.decision,
     purchaseRecord: { storeId: '77777777-7777-4777-8777-777777777777' },
   };
   const query = {
@@ -48,9 +56,11 @@ describe('Claim eligibility for recording a decision', () => {
       version: true,
       assessment: { select: { id: true } },
       decision: { select: { id: true } },
-      purchaseRecord: { select: { storeId: true } },
+      purchaseRecordId: true,
     },
   };
+  const purchase = { storeId: '77777777-7777-4777-8777-777777777777' };
+  const findPurchase = jest.fn<(query: unknown) => Promise<typeof purchase>>();
   const findUnique =
     jest.fn<(query: unknown) => Promise<DecisionClaim | null>>();
   let module: TestingModule | undefined;
@@ -58,13 +68,20 @@ describe('Claim eligibility for recording a decision', () => {
 
   beforeEach(async () => {
     module = undefined;
+    findPurchase.mockReset().mockResolvedValue(purchase);
     findUnique.mockReset().mockResolvedValue({ ...claim });
     module = await Test.createTestingModule({
       providers: [
         ClaimsService,
         OutboxService,
         { provide: RETURN_WINDOW_DAYS, useValue: 14 },
-        { provide: PrismaService, useValue: { claim: { findUnique } } },
+        {
+          provide: PrismaService,
+          useValue: {
+            claim: { findUnique },
+            purchaseRecord: { findUniqueOrThrow: findPurchase },
+          },
+        },
       ],
     }).compile();
     service = module.get(ClaimsService);
@@ -81,9 +98,13 @@ describe('Claim eligibility for recording a decision', () => {
     async ({ storeIds }) => {
       await expect(
         service.findClaimForDecision(claimId, 5, { ...admin, storeIds }),
-      ).resolves.toEqual(claim);
+      ).resolves.toEqual(eligibleClaim);
       expect(findUnique).toHaveBeenCalledTimes(1);
       expect(findUnique).toHaveBeenCalledWith(query);
+      expect(findPurchase).toHaveBeenCalledWith({
+        where: { id: claim.purchaseRecordId },
+        select: { storeId: true },
+      });
     },
   );
 
@@ -100,6 +121,7 @@ describe('Claim eligibility for recording a decision', () => {
       } as StaffAccess),
     ).rejects.toMatchObject({ status: 403 });
     expect(findUnique).not.toHaveBeenCalled();
+    expect(findPurchase).not.toHaveBeenCalled();
   });
 
   it('returns 404 for a missing claim', async () => {
@@ -163,16 +185,25 @@ describe('Claim eligibility for recording a decision', () => {
   });
 
   it('uses the supplied transaction client and its claim version', async () => {
+    const transactionFindPurchase = jest
+      .fn<(query: unknown) => Promise<typeof purchase>>()
+      .mockResolvedValue(purchase);
     const transactionFindUnique = jest
       .fn<(query: unknown) => Promise<DecisionClaim | null>>()
       .mockResolvedValue({ ...claim, version: 6 });
     const tx = {
       claim: { findUnique: transactionFindUnique },
+      purchaseRecord: { findUniqueOrThrow: transactionFindPurchase },
     } as unknown as Prisma.TransactionClient;
     await expect(
       service.findClaimForDecision(claimId, 6, admin, tx),
-    ).resolves.toEqual({ ...claim, version: 6 });
+    ).resolves.toEqual({ ...eligibleClaim, version: 6 });
     expect(transactionFindUnique).toHaveBeenCalledWith(query);
+    expect(transactionFindPurchase).toHaveBeenCalledWith({
+      where: { id: claim.purchaseRecordId },
+      select: { storeId: true },
+    });
+    expect(findPurchase).not.toHaveBeenCalled();
     expect(findUnique).not.toHaveBeenCalled();
   });
 
@@ -198,5 +229,35 @@ describe('Claim eligibility for recording a decision', () => {
     await expect(service.findClaimForDecision(claimId, 5, admin)).rejects.toBe(
       failure,
     );
+  });
+
+  it('waits for the claim before looking up its purchase', async () => {
+    let release!: (value: DecisionClaim) => void;
+    findUnique.mockReturnValue(
+      new Promise<DecisionClaim>((resolve) => {
+        release = resolve;
+      }),
+    );
+    const result = service.findClaimForDecision(claimId, 5, admin);
+    expect(findPurchase).not.toHaveBeenCalled();
+    release(claim);
+    await expect(result).resolves.toEqual(eligibleClaim);
+    expect(findPurchase).toHaveBeenCalledTimes(1);
+  });
+
+  it('propagates a purchase lookup failure', async () => {
+    const failure = new Error('Fictional purchase lookup failure');
+    findPurchase.mockRejectedValue(failure);
+    await expect(service.findClaimForDecision(claimId, 5, admin)).rejects.toBe(
+      failure,
+    );
+  });
+
+  it('does not look up a purchase for an ineligible claim', async () => {
+    findUnique.mockResolvedValue({ ...claim, status: ClaimStatus.SUBMITTED });
+    await expect(
+      service.findClaimForDecision(claimId, 5, admin),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(findPurchase).not.toHaveBeenCalled();
   });
 });

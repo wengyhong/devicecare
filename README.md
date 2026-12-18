@@ -240,6 +240,8 @@ Sign-out uses `scope: 'local'` for the current session. It clears local session 
 
 ## Development checks
 
+For browser journeys using real Supabase Auth, NestJS and the isolated database, see [journey setup, commands and isolation guarantees](docs/journey-tests.md). Run them separately with `npm run test:journeys`; they do not change the existing mocked Playwright suite. [Milestone 9 progress](docs/milestone-9.md) records the current hardening checkpoint.
+
 Run checks separately from the repository root:
 
 ```powershell

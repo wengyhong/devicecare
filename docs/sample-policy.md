@@ -2,7 +2,7 @@
 
 This policy is fictional and exists only for the DeviceCare portfolio application. It does not describe any real retailer's policy or establish customer rights. Version: **v1**, defined **2026-12-03**.
 
-These rules specify the intended application behaviour. Eligibility calculations and claim-submission enforcement are not yet implemented or verified.
+These rules specify the intended application behaviour. Eligibility calculations and server-side claim-submission enforcement are implemented and covered by automated policy and database integration tests.
 
 ## Business dates and evaluation
 

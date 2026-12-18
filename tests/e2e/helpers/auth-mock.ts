@@ -247,7 +247,7 @@ export type MockServices = {
   signOutScopes: (string | null)[];
 };
 
-function createFictionalSession() {
+export function createFictionalSession(expiresInSeconds = 3600) {
   const now = Math.floor(Date.now() / 1000);
   const user = {
     id: '11111111-1111-4111-8111-111111111111',
@@ -271,7 +271,7 @@ function createFictionalSession() {
       session_id: '44444444-4444-4444-8444-444444444444',
       is_anonymous: false,
       iat: now,
-      exp: now + 3600,
+      exp: now + expiresInSeconds,
     }),
     'fictional-signature',
   ].join('.');
@@ -279,8 +279,8 @@ function createFictionalSession() {
     access_token: token,
     refresh_token: 'fictional-refresh-token',
     token_type: 'bearer',
-    expires_in: 3600,
-    expires_at: now + 3600,
+    expires_in: expiresInSeconds,
+    expires_at: now + expiresInSeconds,
     user,
   };
 }

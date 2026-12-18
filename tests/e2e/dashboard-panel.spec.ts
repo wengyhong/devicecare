@@ -391,7 +391,7 @@ for (const { role, status, action } of [
     await expect(details).toHaveCount(1);
     await expect(
       details
-        .locator(':scope > .claim-record > dl')
+        .getByRole('group', { name: 'Claim facts', exact: true })
         .getByText(claim.description, { exact: true }),
     ).toBeVisible();
     expect(services.claimDetailCalls.at(-1)?.url).toContain(

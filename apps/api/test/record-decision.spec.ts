@@ -36,7 +36,7 @@ describe('Record decision transaction', () => {
     version: number;
     assessment: { id: string } | null;
     decision: { id: string } | null;
-    purchaseRecord: { storeId: string };
+    purchaseRecordId: string;
   };
   const claim: DecisionClaim = {
     id: claimId,
@@ -44,7 +44,7 @@ describe('Record decision transaction', () => {
     version: 5,
     assessment: { id: '33333333-3333-4333-8333-333333333333' },
     decision: null,
-    purchaseRecord: { storeId: '77777777-7777-4777-8777-777777777777' },
+    purchaseRecordId: '88888888-8888-4888-8888-888888888888',
   };
   type DecisionData = {
     claimId: string;
@@ -57,6 +57,8 @@ describe('Record decision transaction', () => {
     expectedVersion: 5,
     outcome: DecisionOutcome.REPAIR,
   };
+  const purchase = { storeId: '77777777-7777-4777-8777-777777777777' };
+  const findPurchase = jest.fn<(query: unknown) => Promise<typeof purchase>>();
   const findUnique =
     jest.fn<(query: unknown) => Promise<DecisionClaim | null>>();
   const updateMany = jest.fn<(query: unknown) => Promise<{ count: number }>>();
@@ -71,6 +73,7 @@ describe('Record decision transaction', () => {
   const tx = {
     claim: { findUnique, updateMany },
     decision: { create: createDecision },
+    purchaseRecord: { findUniqueOrThrow: findPurchase },
     claimHistory: { create: createHistory },
     outboxEvent: { create: createOutbox },
   };
@@ -83,6 +86,7 @@ describe('Record decision transaction', () => {
 
   beforeEach(async () => {
     module = undefined;
+    findPurchase.mockReset().mockResolvedValue(purchase);
     findUnique.mockReset().mockResolvedValue({ ...claim });
     updateMany.mockReset().mockResolvedValue({ count: 1 });
     createDecision.mockReset().mockImplementation(async ({ data }) => ({
@@ -175,7 +179,7 @@ describe('Record decision transaction', () => {
           version: true,
           assessment: { select: { id: true } },
           decision: { select: { id: true } },
-          purchaseRecord: { select: { storeId: true } },
+          purchaseRecordId: true,
         },
       });
       expect(updateMany).toHaveBeenCalledWith({
@@ -217,7 +221,7 @@ describe('Record decision transaction', () => {
           eventType: 'decision.recorded',
           schemaVersion: 1,
           payload: {
-            storeId: claim.purchaseRecord.storeId,
+            storeId: purchase.storeId,
             decisionId,
             outcome: decision.outcome,
           },
@@ -322,11 +326,12 @@ describe('Record decision transaction', () => {
     expect(createDecision).not.toHaveBeenCalled();
     expect(createHistory).not.toHaveBeenCalled();
   });
-  it.each(['read', 'update', 'decision', 'history', 'outbox'])(
+  it.each(['read', 'purchase', 'update', 'decision', 'history', 'outbox'])(
     'rejects the transaction callback on a %s failure',
     async (stage) => {
       const failure = new Error('Fictional database failure');
       if (stage === 'outbox') createOutbox.mockRejectedValue(failure);
+      if (stage === 'purchase') findPurchase.mockRejectedValue(failure);
       if (stage === 'read') findUnique.mockRejectedValue(failure);
       if (stage === 'update') updateMany.mockRejectedValue(failure);
       if (stage === 'decision') createDecision.mockRejectedValue(failure);
@@ -334,8 +339,9 @@ describe('Record decision transaction', () => {
       await expect(service.recordDecision(claimId, input, admin)).rejects.toBe(
         failure,
       );
-      if (stage === 'read') expect(updateMany).not.toHaveBeenCalled();
-      if (stage === 'read' || stage === 'update')
+      if (stage === 'read' || stage === 'purchase')
+        expect(updateMany).not.toHaveBeenCalled();
+      if (stage === 'read' || stage === 'purchase' || stage === 'update')
         expect(createDecision).not.toHaveBeenCalled();
       if (stage !== 'history' && stage !== 'outbox')
         expect(createHistory).not.toHaveBeenCalled();
