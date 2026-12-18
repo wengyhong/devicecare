@@ -1,16 +1,16 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useClaimDetails } from '@/hooks/use-claim-details';
 import { Button } from '@/components/ui/button';
 import { ClaimDetailsView } from './claim-details-view';
+import { ClaimNextActionPanel } from './claim-next-action-panel';
+import { ClaimSummaryPanel } from './claim-summary-panel';
+import { ReplyDraftsPanel } from './reply-drafts-panel';
 import { ClaimHistoryPanel } from './claim-history-panel';
-import { AssessorAssignmentForm } from './assessor-assignment-form';
-import { BeginAssessmentButton } from './begin-assessment-button';
-import { AssessmentCompletionForm } from './assessment-completion-form';
 import { ClaimAssessmentView } from './claim-assessment-view';
-import { ClaimDecisionForm } from './claim-decision-form';
 import { ClaimDecisionView } from './claim-decision-view';
-import { ActionCompletionForm } from './action-completion-form';
 import { ClaimCompletionView } from './claim-completion-view';
 import { ClaimAttachmentsPanel } from './claim-attachments-panel';
 import type { StaffAccess } from '@/auth/staff-access';
@@ -70,127 +70,94 @@ export function ClaimDetailsPanel({
       break;
     case 'ready':
       content = (
-        <>
+        <div className="claim-record">
           <ClaimDetailsView claim={result.data} />
+          <ClaimNextActionPanel
+            key={`action:${result.data.id}:${result.data.version}:${accessToken}`}
+            claim={result.data}
+            accessToken={accessToken}
+            canAssignAssessor={canAssignAssessor}
+            warehouseStaffId={warehouseStaffId}
+            onChanged={() => {
+              setRefreshKey((current) => current + 1);
+              onClaimChanged?.();
+            }}
+          />
           <ClaimAssessmentView assessment={result.data.assessment} />
-          <ClaimDecisionView decision={result.data.decision} />
-          <ClaimCompletionView completion={result.data.completion} />
-          {canAssignAssessor && result.data.status === 'SUBMITTED' && (
-            <AssessorAssignmentForm
-              key={`${result.data.id}:${result.data.version}`}
-              claimId={result.data.id}
-              expectedVersion={result.data.version}
-              accessToken={accessToken}
-              onAssigned={() => {
-                setRefreshKey((current) => current + 1);
-                onClaimChanged?.();
-              }}
-            />
-          )}
-          {warehouseStaffId !== null &&
-            result.data.assignedAssessor?.id === warehouseStaffId &&
-            result.data.status === 'SUBMITTED' && (
-              <BeginAssessmentButton
-                key={`${result.data.id}:${result.data.version}:${accessToken}`}
-                claimId={result.data.id}
-                expectedVersion={result.data.version}
-                accessToken={accessToken}
-                onStarted={() => {
-                  setRefreshKey((current) => current + 1);
-                  onClaimChanged?.();
-                }}
-              />
-            )}
-          {warehouseStaffId !== null &&
-            result.data.assignedAssessor?.id === warehouseStaffId &&
-            result.data.status === 'ASSESSMENT' && (
-              <AssessmentCompletionForm
-                key={`${result.data.id}:${result.data.version}:${accessToken}`}
-                claimId={result.data.id}
-                expectedVersion={result.data.version}
-                accessToken={accessToken}
-                onCompleted={() => {
-                  setRefreshKey((current) => current + 1);
-                  onClaimChanged?.();
-                }}
-              />
-            )}
-          {canAssignAssessor && result.data.status === 'DECISION_PENDING' && (
-            <ClaimDecisionForm
-              key={`${result.data.id}:${result.data.version}:${accessToken}`}
-              claimId={result.data.id}
-              expectedVersion={result.data.version}
-              accessToken={accessToken}
-              onRecorded={() => {
-                setRefreshKey((current) => current + 1);
-                onClaimChanged?.();
-              }}
-            />
-          )}
-          {result.data.status === 'ACTION_IN_PROGRESS' &&
-            (result.data.decision?.outcome === 'REPAIR' ||
-              result.data.decision?.outcome === 'REPLACEMENT') &&
-            (canAssignAssessor ||
-              (warehouseStaffId !== null &&
-                result.data.assignedAssessor?.id === warehouseStaffId)) && (
-              <ActionCompletionForm
-                key={`${result.data.id}:${result.data.version}:${accessToken}`}
-                claimId={result.data.id}
-                expectedVersion={result.data.version}
-                accessToken={accessToken}
-                onCompleted={() => {
-                  setRefreshKey((current) => current + 1);
-                  onClaimChanged?.();
-                }}
-              />
-            )}
-          {result.data.status !== 'RESOLVED' &&
-            (staffRole === 'ADMIN' ||
-              staffRole === 'STORE_STAFF' ||
-              (staffRole === 'WAREHOUSE_STAFF' &&
-                warehouseStaffId !== null &&
-                result.data.assignedAssessor?.id === warehouseStaffId)) && (
-              <ClaimPhotoUploadForm
-                key={`upload:${result.data.id}:${accessToken}`}
-                claimId={result.data.id}
-                accessToken={accessToken}
-                onUploaded={() =>
-                  setPhotosRefreshVersion((current) => current + 1)
-                }
-              />
-            )}
           <ClaimAttachmentsPanel
             key={`photos:${result.data.id}`}
             accessToken={accessToken}
             claimId={result.data.id}
             refreshVersion={photosRefreshVersion}
-          />
+          >
+            {result.data.status !== 'RESOLVED' &&
+              (staffRole === 'ADMIN' ||
+                staffRole === 'STORE_STAFF' ||
+                (staffRole === 'WAREHOUSE_STAFF' &&
+                  warehouseStaffId !== null &&
+                  result.data.assignedAssessor?.id === warehouseStaffId)) && (
+                <ClaimPhotoUploadForm
+                  key={`upload:${result.data.id}:${accessToken}`}
+                  claimId={result.data.id}
+                  accessToken={accessToken}
+                  onUploaded={() =>
+                    setPhotosRefreshVersion((current) => current + 1)
+                  }
+                />
+              )}
+          </ClaimAttachmentsPanel>
+          <ClaimDecisionView decision={result.data.decision} />
+          <ClaimCompletionView completion={result.data.completion} />
+          {(staffRole === 'ADMIN' || staffRole === 'SUPPORT_STAFF') && (
+            <ReplyDraftsPanel
+              key={`drafts:${result.data.id}:${result.data.version}:${accessToken}`}
+              claimId={result.data.id}
+              accessToken={accessToken}
+            />
+          )}
           <ClaimHistoryPanel
             key={result.data.id}
             accessToken={accessToken}
             claimId={result.data.id}
           />
-        </>
+        </div>
       );
       break;
   }
 
   return (
     <section className="system-card" aria-label="Claim details">
-      <h2>Claim details</h2>
-      <div className="flex flex-wrap gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={result.status === 'checking'}
-          onClick={() => setRefreshKey((current) => current + 1)}
-        >
-          Refresh details
-        </Button>
-        <Button type="button" variant="outline" onClick={onClose}>
-          Close details
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            aria-label="Back from claim details"
+            title="Back from claim details"
+            className="h-10 w-10 shrink-0 p-0"
+            onClick={onClose}
+          >
+            <ArrowLeft aria-hidden="true" size={18} />
+          </Button>
+          <h2>Claim details</h2>
+        </div>
+        <div className="ml-auto flex items-center gap-3">
+          {result.status === 'ready' && (
+            <ClaimSummaryPanel
+              key={`summary:${result.data.id}:${result.data.version}:${accessToken}`}
+              claimId={result.data.id}
+              accessToken={accessToken}
+            />
+          )}
+          <RefreshButton
+            label="Refresh details"
+            loading={result.status === 'checking'}
+            disabled={result.status === 'checking'}
+            onClick={() => setRefreshKey((current) => current + 1)}
+          />
+        </div>
       </div>
+
       {content}
     </section>
   );

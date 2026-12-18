@@ -1,25 +1,25 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import { usePhotoAccessUrl } from '@/hooks/use-photo-access-url';
-import { Button } from '@/components/ui/button';
+import { usePhotoSource } from '@/hooks/use-photo-source';
+import { usePhotoCache } from '@/attachments/photo-cache-context';
+import { cn } from '@/lib/utils';
 
 export function ClaimPhotoViewer({
   accessToken,
   claimId,
   attachmentId,
+  imageClassName,
 }: {
   accessToken: string;
   claimId: string;
   attachmentId: string;
+  imageClassName?: string;
 }) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const result = usePhotoAccessUrl(
-    accessToken,
-    claimId,
-    attachmentId,
-    refreshKey,
-  );
+  const cache = usePhotoCache();
+  const result = usePhotoSource(accessToken, claimId, attachmentId, refreshKey);
   let content: ReactNode;
 
   switch (result.status) {
@@ -65,7 +65,10 @@ export function ClaimPhotoViewer({
             src={result.data.url}
             alt="Device photo attached to this claim"
             referrerPolicy="no-referrer"
-            className="max-h-96 max-w-full rounded-md object-contain"
+            className={cn(
+              'max-h-96 max-w-full justify-self-center rounded-md object-contain',
+              imageClassName,
+            )}
             onError={() => setFailedUrl(result.data.url)}
           />
         );
@@ -75,18 +78,19 @@ export function ClaimPhotoViewer({
 
   return (
     <section aria-label="Claim photo" className="mt-4 grid gap-3">
-      <h3>Claim photo</h3>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={result.status === 'checking'}
-        onClick={() => {
-          setFailedUrl(null);
-          setRefreshKey((current) => current + 1);
-        }}
-      >
-        Reload photo
-      </Button>
+      <div className="flex items-center justify-between gap-3">
+        <h3>Claim photo</h3>
+        <RefreshButton
+          label="Reload photo"
+          loading={result.status === 'checking'}
+          disabled={result.status === 'checking'}
+          onClick={() => {
+            cache?.delete(JSON.stringify([claimId, attachmentId]));
+            setFailedUrl(null);
+            setRefreshKey((current) => current + 1);
+          }}
+        />
+      </div>
       {content}
     </section>
   );

@@ -1,5 +1,13 @@
+import { ClaimStatusBadge } from './claim-status-badge';
 import type { ClaimHistoryEntry } from '@/claims/claim-history';
-import type { ClaimSummary } from '@/claims/claim-list';
+import {
+  CheckCircle2,
+  ClipboardList,
+  ClipboardCheck,
+  Search,
+  UserRound,
+  Wrench,
+} from 'lucide-react';
 
 const actionLabels: Record<ClaimHistoryEntry['action'], string> = {
   CLAIM_SUBMITTED: 'Claim submitted',
@@ -9,13 +17,7 @@ const actionLabels: Record<ClaimHistoryEntry['action'], string> = {
   DECISION_RECORDED: 'Decision recorded',
   ACTION_COMPLETED: 'Action completed',
 };
-const statusLabels: Record<ClaimSummary['status'], string> = {
-  SUBMITTED: 'Submitted',
-  ASSESSMENT: 'Assessment',
-  DECISION_PENDING: 'Decision pending',
-  ACTION_IN_PROGRESS: 'Action in progress',
-  RESOLVED: 'Resolved',
-};
+
 const changeLabels: Record<string, string> = {
   purchaseRecordId: 'Purchase reference',
   type: 'Claim type',
@@ -26,6 +28,25 @@ const changeLabels: Record<string, string> = {
   purchasedOn: 'Purchase date',
   warrantyMonths: 'Warranty months',
   returnWindowDays: 'Return window (days)',
+  previousAssessorId: 'Previous assessor reference',
+  assignedAssessorId: 'Assigned assessor reference',
+  assessmentId: 'Assessment reference',
+  assessorId: 'Assessor reference',
+  findings: 'Findings',
+  decisionId: 'Decision reference',
+  outcome: 'Outcome',
+  rejectionReason: 'Rejection reason',
+  completionDetails: 'Completion details',
+  resolvedAt: 'Resolved at',
+};
+
+const actionIcons = {
+  CLAIM_SUBMITTED: ClipboardList,
+  ASSESSOR_ASSIGNED: UserRound,
+  ASSESSMENT_STARTED: Search,
+  ASSESSMENT_COMPLETED: ClipboardCheck,
+  DECISION_RECORDED: CheckCircle2,
+  ACTION_COMPLETED: Wrench,
 };
 
 function formatChange(value: ClaimHistoryEntry['changes']): string {
@@ -41,50 +62,79 @@ export function ClaimHistoryView({
   entries: ClaimHistoryEntry[];
 }) {
   return (
-    <ol className="grid gap-4" aria-label="History events">
-      {entries.map((entry) => (
-        <li key={entry.id} className="rounded-lg border border-slate-200 p-4">
-          <h4>{actionLabels[entry.action]}</h4>
-          <p>By {entry.actor.displayName}</p>
-          <p>
-            <time dateTime={entry.createdAt}>
-              {new Date(entry.createdAt).toLocaleString()}
-            </time>
-          </p>
-          <p>
-            {entry.fromStatus === null
-              ? 'Initial status'
-              : statusLabels[entry.fromStatus]}
-            {' → '}
-            {statusLabels[entry.toStatus]}
-          </p>
-          <details>
-            <summary>Recorded changes</summary>
-            {entry.changes !== null &&
-            typeof entry.changes === 'object' &&
-            !Array.isArray(entry.changes) ? (
-              <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                {Object.entries(entry.changes).map(([field, value]) => (
-                  <div key={field}>
-                    <dt className="text-sm text-slate-600">
-                      {Object.hasOwn(changeLabels, field)
-                        ? changeLabels[field]
-                        : field}
-                    </dt>
-                    <dd className="whitespace-pre-wrap break-words">
-                      {formatChange(value)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="whitespace-pre-wrap break-words">
-                {formatChange(entry.changes)}
-              </p>
-            )}
-          </details>
-        </li>
-      ))}
+    <ol
+      className="ml-2 grid gap-3 border-l border-border pl-6"
+      aria-label="History events"
+    >
+      {entries.map((entry) => {
+        const Icon = actionIcons[entry.action];
+        return (
+          <li
+            key={entry.id}
+            className="relative min-w-0 rounded-xl border border-border bg-surface p-4 sm:p-5"
+          >
+            <span
+              aria-hidden="true"
+              className="absolute top-4 -left-10 flex h-7 w-7 items-center justify-center rounded-full border border-border bg-surface-subtle text-primary sm:top-5"
+            >
+              <Icon size={14} />
+            </span>
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+              <h4 className="min-w-0 break-words font-medium">
+                {actionLabels[entry.action]}
+              </h4>
+              <time
+                className="text-xs text-muted-foreground"
+                dateTime={entry.createdAt}
+              >
+                {new Date(entry.createdAt).toLocaleString()}
+              </time>
+            </div>
+            <p className="mt-1 break-words text-xs text-muted-foreground">
+              By {entry.actor.displayName}
+            </p>
+            <p className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {entry.fromStatus === null ? (
+                'Initial status'
+              ) : (
+                <ClaimStatusBadge status={entry.fromStatus} />
+              )}
+              {' → '}
+              <ClaimStatusBadge status={entry.toStatus} />
+            </p>
+            <details className="mt-3 border-t border-border pt-3 text-sm">
+              <summary className="w-fit cursor-pointer text-xs text-muted-foreground">
+                Recorded changes
+              </summary>
+              {entry.changes !== null &&
+              typeof entry.changes === 'object' &&
+              !Array.isArray(entry.changes) ? (
+                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {Object.entries(entry.changes).map(([field, value]) => (
+                    <div
+                      key={field}
+                      className="min-w-0 rounded-lg bg-surface-subtle p-3"
+                    >
+                      <dt className="text-xs text-muted-foreground">
+                        {Object.hasOwn(changeLabels, field)
+                          ? changeLabels[field]
+                          : field}
+                      </dt>
+                      <dd className="mt-1 whitespace-pre-wrap break-words text-sm">
+                        {formatChange(value)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="mt-3 rounded-lg bg-surface-subtle p-3 whitespace-pre-wrap break-words text-sm">
+                  {formatChange(entry.changes)}
+                </p>
+              )}
+            </details>
+          </li>
+        );
+      })}
     </ol>
   );
 }

@@ -73,7 +73,7 @@ for (const role of ['WAREHOUSE_STAFF', 'SUPPORT_STAFF']) {
   }) => {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
-    await signIn(page);
+    await signIn(page, '/devices');
     await expect(authPanel(page)).toContainText(`Role: ${role}`);
     await expect(panel(page)).toHaveCount(0);
     expect(services.registrationStoreTokens).toHaveLength(0);
@@ -84,7 +84,7 @@ test('loads named store choices for store staff using the access token', async (
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   const select = panel(page).getByLabel('Store', { exact: true });
   await expect(select).toBeVisible();
   await expect(select).toHaveValue('');
@@ -116,7 +116,7 @@ test('shows the returned store choices for Admin without store assignments', asy
     route.fulfill({ json: { ...fictionalStaff, role: 'ADMIN', storeIds: [] } });
   services.registrationStores = (route) =>
     route.fulfill({ json: [...fictionalRegistrationStores, other] });
-  await signIn(page);
+  await signIn(page, '/devices');
   await expect(
     panel(page).getByLabel('Store', { exact: true }).getByRole('option'),
   ).toHaveText([
@@ -136,7 +136,7 @@ test('shows loading without a form until stores arrive', async ({
     await route.fulfill({ json: fictionalRegistrationStores });
   };
   try {
-    await signIn(page);
+    await signIn(page, '/devices');
     await expect(panel(page).getByRole('status')).toHaveText(
       'Loading available stores…',
     );
@@ -152,7 +152,7 @@ test('shows an empty-store message instead of an unusable form', async ({
   services,
 }) => {
   services.registrationStores = (route) => route.fulfill({ json: [] });
-  await signIn(page);
+  await signIn(page, '/devices');
   await expect(panel(page).getByRole('status')).toHaveText(
     'No stores are available for registration. Contact an administrator.',
   );
@@ -180,7 +180,7 @@ for (const scenario of [
         status: scenario.status,
         json: { message: 'Private backend details' },
       });
-    await signIn(page);
+    await signIn(page, '/devices');
     await expect(panel(page).getByRole('alert')).toHaveText(scenario.message);
     await expect(panel(page).getByRole('form')).toHaveCount(0);
     await expect(
@@ -194,7 +194,7 @@ test('handles an unreachable store lookup without showing the form', async ({
   services,
 }) => {
   services.registrationStores = (route) => route.abort();
-  await signIn(page);
+  await signIn(page, '/devices');
   await expect(panel(page).getByRole('alert')).toHaveText(
     'Unable to load registration stores. Please try again.',
   );
@@ -222,7 +222,7 @@ for (const scenario of [
   }) => {
     services.registrationStores = (route) =>
       route.fulfill({ json: scenario.body });
-    await signIn(page);
+    await signIn(page, '/devices');
     await expect(panel(page).getByRole('alert')).toHaveText(
       'Unable to load registration stores. Please try again.',
     );
@@ -237,7 +237,7 @@ test('handles invalid JSON from store lookup', async ({ page, services }) => {
       contentType: 'application/json',
       body: '{invalid',
     });
-  await signIn(page);
+  await signIn(page, '/devices');
   await expect(panel(page).getByRole('alert')).toHaveText(
     'Unable to load registration stores. Please try again.',
   );
@@ -247,7 +247,7 @@ test('submits JSON once and displays the validated returned serial, clearing dev
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   await fillForm(page);
   await submit(page);
   await expect(panel(page).getByRole('status')).toHaveText(
@@ -285,7 +285,7 @@ for (const scenario of [
     page,
     services,
   }) => {
-    await signIn(page);
+    await signIn(page, '/devices');
     await fillForm(page);
     const field = panel(page).getByLabel(scenario.label, { exact: true });
     await field.fill(scenario.value);
@@ -303,7 +303,7 @@ test('rejects a selected UUID outside the loaded choices before POSTing', async 
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   await fillForm(page);
   const unknownStoreId = '99999999-9999-4999-8999-999999999999';
   const select = panel(page).getByLabel('Store', { exact: true });
@@ -329,7 +329,7 @@ test('disables controls while pending and ignores a duplicate submit event', asy
     await normalResponse(route);
   };
   try {
-    await signIn(page);
+    await signIn(page, '/devices');
     await fillForm(page);
     await submit(page);
     await expect(
@@ -386,7 +386,7 @@ for (const scenario of [
         status: scenario.status,
         json: { message: 'Private backend details' },
       });
-    await signIn(page);
+    await signIn(page, '/devices');
     await fillForm(page);
     await submit(page);
     await expect(panel(page).getByRole('alert')).toHaveText(scenario.message);
@@ -409,7 +409,7 @@ test('reports an uncertain outcome after a registration network failure without 
   services,
 }) => {
   services.registerDevice = (route) => route.abort();
-  await signIn(page);
+  await signIn(page, '/devices');
   await fillForm(page);
   await submit(page);
   await expect(panel(page).getByRole('alert')).toHaveText(uncertainMessage);
@@ -446,7 +446,7 @@ for (const scenario of [
   }) => {
     services.registerDevice = (route) =>
       route.fulfill({ status: 201, json: scenario.body });
-    await signIn(page);
+    await signIn(page, '/devices');
     await fillForm(page);
     await submit(page);
     await expect(panel(page).getByRole('alert')).toHaveText(uncertainMessage);
@@ -467,7 +467,7 @@ test('rejects invalid JSON in a 201 registration response', async ({
       contentType: 'application/json',
       body: '{invalid',
     });
-  await signIn(page);
+  await signIn(page, '/devices');
   await fillForm(page);
   await submit(page);
   await expect(panel(page).getByRole('alert')).toHaveText(uncertainMessage);
@@ -480,7 +480,7 @@ test('clears an old error when the user explicitly submits again and succeeds', 
 }) => {
   const normalResponse = services.registerDevice;
   services.registerDevice = (route) => route.fulfill({ status: 400, json: {} });
-  await signIn(page);
+  await signIn(page, '/devices');
   await fillForm(page);
   await submit(page);
   await expect(panel(page).getByRole('alert')).toHaveText(
@@ -499,7 +499,7 @@ test('clears previous success when a subsequent registration fails', async ({
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   await fillForm(page);
   await submit(page);
   await expect(panel(page).getByRole('status')).toHaveText(
@@ -529,7 +529,7 @@ test('sign-out removes a pending store lookup and its late response cannot resto
     }
   };
   try {
-    await signIn(page);
+    await signIn(page, '/devices');
     await expect(panel(page).getByRole('status')).toHaveText(
       'Loading available stores…',
     );
@@ -559,7 +559,7 @@ test('a registration response arriving after sign-out does not restore the panel
   };
   let response: ReturnType<Page['waitForResponse']> | undefined;
   try {
-    await signIn(page);
+    await signIn(page, '/devices');
     await fillForm(page);
     response = page.waitForResponse(
       (result) =>

@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { useState } from 'react';
+import { Button } from './ui/button';
 
 export default function SignOutButton() {
   const [pending, setPending] = useState(false);
@@ -27,9 +28,14 @@ export default function SignOutButton() {
   return (
     <div>
       {errorMessage && <div role="alert">{errorMessage}</div>}
-      <button type="button" disabled={pending || !supabase} onClick={click}>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={pending || !supabase}
+        onClick={click}
+      >
         {pending ? 'Signing out…' : 'Sign out'}
-      </button>
+      </Button>
     </div>
   );
 }

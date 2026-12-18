@@ -123,6 +123,13 @@ export const fictionalClaimHistory = [
 ];
 
 export type MockServices = {
+  getOutboxEvents: Handler;
+  getNotificationPreviews: Handler;
+  outboxEventListCalls: {
+    url: string;
+    method: string;
+    authorization: string | undefined;
+  }[];
   getDashboard: Handler;
   dashboardCalls: { authorization: string | undefined }[];
   completeAction: Handler;
@@ -183,6 +190,12 @@ export type MockServices = {
   getClaims: Handler;
   getClaimDetails: Handler;
   getClaimHistory: Handler;
+  getReplyDrafts: Handler;
+  replyDraftListCalls: {
+    url: string;
+    authorization: string | undefined;
+    method: string;
+  }[];
   getClaimAttachments: Handler;
   uploadClaimPhoto: Handler;
   photoUploadCalls: {
@@ -277,6 +290,15 @@ export const test = base.extend<{ services: MockServices }>({
     async ({ page }, use) => {
       const session = createFictionalSession();
       const services: MockServices = {
+        getOutboxEvents: (route) =>
+          route.fulfill({
+            json: { items: [], total: 0, page: 1, pageSize: 20 },
+          }),
+        outboxEventListCalls: [],
+        getNotificationPreviews: (route) =>
+          route.fulfill({
+            json: { items: [], total: 0, page: 1, pageSize: 20 },
+          }),
         getDashboard: (route) =>
           route.fulfill({
             json: {
@@ -363,6 +385,8 @@ export const test = base.extend<{ services: MockServices }>({
         getClaimHistory: (route) =>
           route.fulfill({ json: fictionalClaimHistory }),
         claimHistoryCalls: [],
+        getReplyDrafts: (route) => route.fulfill({ json: [] }),
+        replyDraftListCalls: [],
         getClaimAttachments: (route) => route.fulfill({ json: [] }),
         uploadClaimPhoto: (route) => route.fulfill({ status: 503 }),
         photoUploadCalls: [],
@@ -377,6 +401,27 @@ export const test = base.extend<{ services: MockServices }>({
       await page.route('**/*', async (route) => {
         const request = route.request();
         const url = new URL(request.url());
+        if (
+          url.origin === apiOrigin &&
+          url.pathname === '/api/automation/notification-previews' &&
+          request.method() === 'GET'
+        ) {
+          await services.getNotificationPreviews(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
+          url.pathname === '/api/automation/events' &&
+          request.method() === 'GET'
+        ) {
+          services.outboxEventListCalls.push({
+            url: request.url(),
+            method: request.method(),
+            authorization: request.headers().authorization,
+          });
+          await services.getOutboxEvents(route);
+          return;
+        }
         if (
           url.origin === apiOrigin &&
           url.pathname === '/api/dashboard' &&
@@ -608,6 +653,19 @@ export const test = base.extend<{ services: MockServices }>({
         }
         if (
           url.origin === apiOrigin &&
+          /^\/api\/claims\/[^/]+\/reply-drafts$/.test(url.pathname) &&
+          request.method() === 'GET'
+        ) {
+          services.replyDraftListCalls.push({
+            url: request.url(),
+            authorization: request.headers().authorization,
+            method: request.method(),
+          });
+          await services.getReplyDrafts(route);
+          return;
+        }
+        if (
+          url.origin === apiOrigin &&
           url.pathname.startsWith('/api/claims/') &&
           url.pathname.endsWith('/history') &&
           url.pathname.split('/').length === 5 &&
@@ -687,10 +745,10 @@ export const test = base.extend<{ services: MockServices }>({
 
 export { expect };
 export function authPanel(page: Page) {
-  return page.getByRole('region', { name: 'Staff authentication' });
+  return page.locator('section[aria-label="Staff authentication"]');
 }
-export async function signIn(page: Page) {
-  await page.goto('/');
+export async function signIn(page: Page, destination = '/') {
+  await page.goto(destination);
   await page.getByLabel('Email', { exact: true }).fill(fictionalEmail);
   await page.getByLabel('Password', { exact: true }).fill(fictionalPassword);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();

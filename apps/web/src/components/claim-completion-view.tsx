@@ -11,17 +11,17 @@ export function ClaimCompletionView({
       <h3>Action completion</h3>
       <dl className="grid gap-3">
         <div>
-          <dt className="text-sm text-slate-600">Completion details</dt>
+          <dt className="text-sm text-muted-foreground">Completion details</dt>
           <dd className="whitespace-pre-wrap break-words">
             {completion.completionDetails}
           </dd>
         </div>
         <div>
-          <dt className="text-sm text-slate-600">Completed by</dt>
+          <dt className="text-sm text-muted-foreground">Completed by</dt>
           <dd>{completion.completedBy.displayName}</dd>
         </div>
         <div>
-          <dt className="text-sm text-slate-600">Completed</dt>
+          <dt className="text-sm text-muted-foreground">Completed</dt>
           <dd>
             <time dateTime={completion.completedAt}>
               {new Date(completion.completedAt).toLocaleString()}

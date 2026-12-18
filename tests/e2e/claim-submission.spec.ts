@@ -34,7 +34,7 @@ test('shows a separate claim form only after a successful lookup', async ({
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   await expect(lookup(page)).toBeVisible();
   await expect(form(page)).toHaveCount(0);
   await findDevice(page);
@@ -59,7 +59,7 @@ for (const type of ['RETURN', 'WARRANTY']) {
   }) => {
     services.createClaim = (route) =>
       route.fulfill({ status: 201, json: { ...fictionalCreatedClaim, type } });
-    await signIn(page);
+    await signIn(page, '/devices');
     await findDevice(page);
     await form(page).getByLabel('Claim type').selectOption(type);
     await submit(page);
@@ -89,7 +89,7 @@ test('required description prevents an empty submission', async ({
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   await findDevice(page);
   await form(page)
     .getByRole('button', { name: 'Submit claim', exact: true })
@@ -110,7 +110,7 @@ test('disables controls and ignores duplicate submit events while pending', asyn
     await route.fulfill({ status: 201, json: fictionalCreatedClaim });
   };
   try {
-    await signIn(page);
+    await signIn(page, '/devices');
     await findDevice(page);
     await submit(page);
     await expect(form(page)).toHaveAttribute('aria-busy', 'true');
@@ -151,12 +151,8 @@ for (const [status, message] of [
     services,
   }) => {
     services.createClaim = (route) => route.fulfill({ status });
-    await signIn(page);
-    await expect(
-      page
-        .getByRole('region', { name: 'Claims', exact: true })
-        .getByRole('table'),
-    ).toBeVisible();
+    await signIn(page, '/devices');
+    await expect(lookup(page)).toBeVisible();
     const initialListCalls = services.claimListCalls.length;
     await findDevice(page);
     await submit(page);
@@ -190,12 +186,8 @@ for (const failure of ['network', 'invalid JSON', 'invalid response']) {
         json: { ...fictionalCreatedClaim, version: 2 },
       });
     };
-    await signIn(page);
-    await expect(
-      page
-        .getByRole('region', { name: 'Claims', exact: true })
-        .getByRole('table'),
-    ).toBeVisible();
+    await signIn(page, '/devices');
+    await expect(lookup(page)).toBeVisible();
     const initialListCalls = services.claimListCalls.length;
     await findDevice(page);
     await submit(page);
@@ -214,7 +206,7 @@ test('clears an earlier validation error after an explicit successful retry', as
   services,
 }) => {
   services.createClaim = (route) => route.fulfill({ status: 400 });
-  await signIn(page);
+  await signIn(page, '/devices');
   await findDevice(page);
   await submit(page);
   await expect(form(page).getByRole('alert')).toBeVisible();
@@ -228,16 +220,11 @@ test('clears an earlier validation error after an explicit successful retry', as
   expect(services.claimCalls).toHaveLength(2);
 });
 
-test('refreshes the list exactly once after confirmed creation, and manual refresh still works', async ({
+test('confirmed creation is visible when Claims is opened, and manual refresh still works', async ({
   page,
   services,
 }) => {
-  const claimsPanel = page.getByRole('region', { name: 'Claims', exact: true });
   let created = false;
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
   services.getClaims = (route) =>
     route.fulfill({
       json: {
@@ -247,102 +234,69 @@ test('refreshes the list exactly once after confirmed creation, and manual refre
       },
     });
   services.createClaim = async (route) => {
-    await gate;
     created = true;
     await route.fulfill({ status: 201, json: fictionalCreatedClaim });
   };
-  let initialCalls = 0;
-  try {
-    await signIn(page);
-    await expect(
-      claimsPanel.getByText('No claims found.', { exact: true }),
-    ).toBeVisible();
-    initialCalls = services.claimListCalls.length;
-    await findDevice(page);
-    await submit(page);
-    await expect(form(page)).toHaveAttribute('aria-busy', 'true');
-    expect(services.claimListCalls).toHaveLength(initialCalls);
-  } finally {
-    release();
-  }
-  await expect(form(page).getByRole('status')).toBeVisible();
-  await expect(
-    claimsPanel.getByRole('cell', {
-      name: fictionalCreatedClaim.id,
-      exact: true,
-    }),
-  ).toBeVisible();
-  expect(services.claimListCalls).toHaveLength(initialCalls + 1);
+  await signIn(page, '/devices');
+  await findDevice(page);
+  await submit(page);
+  await expect(form(page).getByRole('status')).toContainText(
+    'submitted successfully',
+  );
   await form(page).dispatchEvent('submit');
   expect(services.claimCalls).toHaveLength(1);
-  expect(services.claimListCalls).toHaveLength(initialCalls + 1);
-  await claimsPanel
-    .getByRole('button', { name: 'Refresh claims', exact: true })
-    .click();
-  await expect(claimsPanel.getByRole('table')).toBeVisible();
-  expect(services.claimListCalls).toHaveLength(initialCalls + 2);
+  expect(services.claimListCalls).toHaveLength(0);
+  await page.getByRole('link', { name: 'Claims', exact: true }).click();
+  const list = page.getByRole('region', { name: 'Claims', exact: true });
+  await expect(
+    list.getByRole('cell', { name: fictionalCreatedClaim.id, exact: true }),
+  ).toBeVisible();
+  const calls = services.claimListCalls.length;
+  await list.getByRole('button', { name: 'Refresh claims' }).click();
+  await expect(list.getByRole('table')).toBeVisible();
+  expect(services.claimListCalls).toHaveLength(calls + 1);
 });
 
-test('automatic refresh preserves the selected page and status filter', async ({
+test('browser Back restores the selected page and filter after creating a claim on Devices', async ({
   page,
   services,
 }) => {
-  const claimsPanel = page.getByRole('region', { name: 'Claims', exact: true });
   let created = false;
-  services.getClaims = (route) => {
-    const url = new URL(route.request().url());
-    return route.fulfill({
+  services.getClaims = (route) =>
+    route.fulfill({
       json: {
         ...fictionalClaimList,
-        page: Number(url.searchParams.get('page')),
+        page: Number(new URL(route.request().url()).searchParams.get('page')),
         total: created ? 41 : 40,
       },
     });
-  };
   services.createClaim = async (route) => {
     created = true;
     await route.fulfill({ status: 201, json: fictionalCreatedClaim });
   };
-  await signIn(page);
-  await expect(claimsPanel.getByRole('table')).toBeVisible();
-  await claimsPanel.getByLabel('Claim status').selectOption('SUBMITTED');
-  await expect(claimsPanel.getByRole('table')).toBeVisible();
-  await claimsPanel.getByRole('button', { name: 'Next', exact: true }).click();
-  await expect(
-    claimsPanel.getByText('Page 2 · 40 matching claims', { exact: true }),
-  ).toBeVisible();
-  const initialCalls = services.claimListCalls.length;
+  await signIn(page, '/claims?status=SUBMITTED&page=2');
+  const list = page.getByRole('region', { name: 'Claims', exact: true });
+  await expect(list.getByRole('table')).toBeVisible();
+  await page.getByRole('link', { name: 'Devices', exact: true }).click();
   await findDevice(page);
   await submit(page);
-  await expect(
-    claimsPanel.getByText('Page 2 · 41 matching claims', { exact: true }),
-  ).toBeVisible();
-  expect(services.claimListCalls).toHaveLength(initialCalls + 1);
+  await expect(form(page).getByRole('status')).toContainText(
+    'submitted successfully',
+  );
+  await page.goBack();
+  await expect(list.getByLabel('Claim status')).toHaveValue('SUBMITTED');
+  await expect(list.getByRole('status')).toContainText('41 matching claims');
   const url = new URL(services.claimListCalls.at(-1)!.url);
-  expect([...url.searchParams.entries()]).toEqual([
-    ['page', '2'],
-    ['pageSize', '20'],
-    ['status', 'SUBMITTED'],
-  ]);
-  await expect(claimsPanel.getByLabel('Claim status')).toHaveValue('SUBMITTED');
+  expect(url.searchParams.get('page')).toBe('2');
+  expect(url.searchParams.get('status')).toBe('SUBMITTED');
 });
 
-test('a failed automatic list refresh does not misreport the saved claim as failed', async ({
+test('a later list failure does not misreport a confirmed submission as failed', async ({
   page,
   services,
 }) => {
-  const claimsPanel = page.getByRole('region', { name: 'Claims', exact: true });
-  let created = false;
-  services.getClaims = (route) =>
-    created
-      ? route.fulfill({ status: 500 })
-      : route.fulfill({ json: fictionalClaimList });
-  services.createClaim = async (route) => {
-    created = true;
-    await route.fulfill({ status: 201, json: fictionalCreatedClaim });
-  };
-  await signIn(page);
-  await expect(claimsPanel.getByRole('table')).toBeVisible();
+  services.getClaims = (route) => route.fulfill({ status: 500 });
+  await signIn(page, '/devices');
   await findDevice(page);
   await submit(page);
   await expect(form(page).getByRole('status')).toContainText(
@@ -352,9 +306,13 @@ test('a failed automatic list refresh does not misreport the saved claim as fail
   await expect(
     form(page).getByRole('button', { name: 'Submit claim', exact: true }),
   ).toBeDisabled();
-  await expect(claimsPanel.getByRole('alert')).toHaveText(
-    'Unable to load claims. Please try again.',
-  );
+  expect(services.claimListCalls).toHaveLength(0);
+  await page.getByRole('link', { name: 'Claims', exact: true }).click();
+  await expect(
+    page
+      .getByRole('region', { name: 'Claims', exact: true })
+      .getByRole('alert'),
+  ).toHaveText('Unable to load claims. Please try again.');
   expect(services.claimCalls).toHaveLength(1);
 });
 
@@ -362,7 +320,7 @@ test('removes the previous claim form on a failed lookup', async ({
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   await findDevice(page);
   await form(page).getByLabel('Description').fill('Unsaved fictional draft');
   services.lookupDevice = (route) => route.fulfill({ status: 404 });
@@ -376,7 +334,7 @@ test('resets the draft and submits the new purchase ID after another device look
   page,
   services,
 }) => {
-  await signIn(page);
+  await signIn(page, '/devices');
   await findDevice(page);
   await form(page).getByLabel('Description').fill('Old fictional draft');
   await form(page).getByLabel('Claim type').selectOption('RETURN');
@@ -426,7 +384,7 @@ test('a response arriving after sign-out cannot restore the submitted claim UI',
   };
   let response: ReturnType<Page['waitForResponse']> | undefined;
   try {
-    await signIn(page);
+    await signIn(page, '/devices');
     await findDevice(page);
     await submit(page);
     await expect.poll(() => services.claimCalls.length).toBe(1);

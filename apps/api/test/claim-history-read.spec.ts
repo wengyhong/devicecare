@@ -10,6 +10,7 @@ import {
 import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import { ClaimsService } from '../src/claims/claims.service.js';
+import { OutboxService } from '../src/automation/outbox.service.js';
 import { ClaimsController } from '../src/claims/claims.controller.js';
 import { RETURN_WINDOW_DAYS } from '../src/claims/claim-policy.js';
 import { PrismaService } from '../src/database/prisma.service.js';
@@ -53,6 +54,7 @@ describe('Claim history reads', () => {
       controllers: [ClaimsController],
       providers: [
         ClaimsService,
+        OutboxService,
         { provide: RETURN_WINDOW_DAYS, useValue: 14 },
         { provide: PrismaService, useValue: { claim: { findFirst } } },
       ],

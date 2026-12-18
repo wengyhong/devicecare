@@ -146,8 +146,7 @@ describe('Dashboard filters with PostgreSQL', () => {
         expect(next.openClaims).toBe(1);
         expect(next.claimsByStatus.SUBMITTED).toBe(1);
         expect(next.claimsByStore).toHaveLength(1);
-        expect(next.workQueue.total).toBe(1);
-        expect(next.workQueue.items).toHaveLength(1);
+        expect(next.workQueue).toEqual({ total: 0, items: [] });
       } finally {
         count.mockRestore();
       }
@@ -187,7 +186,7 @@ describe('Dashboard filters with PostgreSQL', () => {
   });
 
   describe('Dashboard summary composition', () => {
-    it('combines scoped metrics and a bounded preview into one serializable response', async () => {
+    it('combines scoped Store staff metrics without inventing workflow work', async () => {
       for (let index = 0; index < 12; index++) {
         await createClaim(
           ClaimStatus.SUBMITTED,
@@ -222,15 +221,10 @@ describe('Dashboard filters with PostgreSQL', () => {
         claimsByStore: [{ storeId: storeIds[0], count: 13 }],
         overdueAssessments: 12,
         averageResolutionHours: 2,
-        workQueue: { total: 12 },
+        workQueue: { total: 0, items: [] },
       });
       expect(result.claimsByStore).toHaveLength(1);
-      expect(result.workQueue.items).toHaveLength(10);
-      expect(
-        result.workQueue.items.every(
-          (item) => item.serialNumber === `DASH-${deviceIds[0]}`,
-        ),
-      ).toBe(true);
+      expect(result.workQueue.items).toHaveLength(0);
       expect(JSON.parse(JSON.stringify(result))).toEqual(result);
     });
 
@@ -984,15 +978,7 @@ describe('Dashboard filters with PostgreSQL', () => {
       },
       {
         role: StaffRole.STORE_STAFF,
-        expected: [
-          'unassigned-submission',
-          'assigned-submission',
-          'assigned-assessment',
-          'assigned-decision',
-          'assigned-action',
-          'another-assessor-action',
-          'unassigned-assessment',
-        ],
+        expected: [],
       },
       {
         role: StaffRole.SUPPORT_STAFF,
@@ -1224,7 +1210,7 @@ describe('Dashboard filters with PostgreSQL', () => {
       const service = new DashboardService(prisma, 48);
       const staff = {
         staffId: staffIds[0],
-        role: StaffRole.STORE_STAFF,
+        role: StaffRole.SUPPORT_STAFF,
         storeIds: [storeIds[0]],
       };
       const rollback = new Error('Fictional work queue rollback');

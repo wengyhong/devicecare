@@ -1,3 +1,4 @@
+import { ClaimStatusBadge } from './claim-status-badge';
 import type { StaffAccess } from '@/auth/staff-access';
 import type {
   DashboardQueueItem,
@@ -9,14 +10,6 @@ type Props = {
   queue: DashboardSummary['workQueue'];
   staffRole: StaffAccess['role'];
   onSelect: (claimId: string) => void;
-};
-
-const statusLabels: Record<DashboardQueueItem['status'], string> = {
-  SUBMITTED: 'Submitted',
-  ASSESSMENT: 'Assessment',
-  DECISION_PENDING: 'Decision pending',
-  ACTION_IN_PROGRESS: 'Action in progress',
-  RESOLVED: 'Resolved',
 };
 
 function nextAction(
@@ -36,24 +29,16 @@ function nextAction(
 }
 
 export function DashboardWorkQueue({ queue, staffRole, onSelect }: Props) {
-  const cellClassName =
-    'border-b border-slate-200 px-3 py-3 text-left align-top';
+  const cellClassName = 'border-b border-border px-3 py-3 text-left align-top';
   return (
     <section aria-label="Your work queue" className="grid min-w-0 gap-3">
-      <h3 className="font-semibold text-slate-900">Your work queue</h3>
-      <p className="text-sm text-slate-600">
-        Showing {queue.items.length} of {queue.total} matching claims, oldest
-        submissions first.
-      </p>
+      <h3 className="font-semibold text-foreground">Your work queue</h3>
       {queue.items.length === 0 ? (
         <p>No claims need your attention.</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <caption className="pb-3 text-left text-slate-600">
-              Open a claim to review it and take an authorised action.
-              Submission times use your local timezone.
-            </caption>
+          <table className="w-full min-w-[680px] text-sm">
+            <caption className="sr-only">Your work queue</caption>
             <thead>
               <tr>
                 <th scope="col" className={cellClassName}>
@@ -83,7 +68,7 @@ export function DashboardWorkQueue({ queue, staffRole, onSelect }: Props) {
                     {claim.storeCode} — {claim.storeName}
                   </td>
                   <td className={cellClassName}>
-                    {statusLabels[claim.status]}
+                    <ClaimStatusBadge status={claim.status} />
                   </td>
                   <td className={cellClassName}>
                     <time dateTime={claim.createdAt}>

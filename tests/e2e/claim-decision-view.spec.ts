@@ -42,7 +42,7 @@ for (const role of [
             },
           },
         });
-      await signIn(page);
+      await signIn(page, '/claims');
       await page
         .getByRole('region', { name: 'Claims', exact: true })
         .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -77,7 +77,7 @@ for (const role of [
 }
 
 test('shows an empty state before a decision exists', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -137,7 +137,7 @@ for (const { timezoneId, expected } of [
     }) => {
       services.getClaimDetails = (route) =>
         route.fulfill({ json: { ...fictionalClaimDetails, decision } });
-      await signIn(page);
+      await signIn(page, '/claims');
       await page
         .getByRole('region', { name: 'Claims', exact: true })
         .getByRole('button', { name: fictionalClaimDetails.id, exact: true })

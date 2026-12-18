@@ -1,18 +1,36 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useClaimAttachments } from '@/hooks/use-claim-attachments';
-import { Button } from '@/components/ui/button';
-import { ClaimPhotoViewer } from './claim-photo-viewer';
+import { ClaimPhotoThumbnail } from './claim-photo-thumbnail';
+import { ClaimPhotoDialog } from './claim-photo-dialog';
+import { PhotoCacheProvider } from './photo-cache-provider';
+import { usePhotoCache } from '@/attachments/photo-cache-context';
 
-export function ClaimAttachmentsPanel({
-  accessToken,
-  claimId,
-  refreshVersion = 0,
-}: {
+type Props = {
   accessToken: string;
   claimId: string;
   refreshVersion?: number;
-}) {
+  children?: ReactNode;
+};
+
+export function ClaimAttachmentsPanel(props: Props) {
+  const cache = usePhotoCache();
+  return cache ? (
+    <AttachmentsPanel {...props} />
+  ) : (
+    <PhotoCacheProvider key={props.accessToken}>
+      <AttachmentsPanel {...props} />
+    </PhotoCacheProvider>
+  );
+}
+
+function AttachmentsPanel({
+  accessToken,
+  claimId,
+  refreshVersion = 0,
+  children,
+}: Props) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [selectedAttachmentId, setSelectedAttachmentId] = useState<
     string | null
@@ -63,34 +81,42 @@ export function ClaimAttachmentsPanel({
           <p role="status">No photos attached.</p>
         ) : (
           <>
-            <ul aria-label="Attached photos" className="grid gap-3">
+            <ul
+              aria-label="Attached photos"
+              className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+            >
               {result.data.map((attachment, index) => (
-                <li
-                  key={attachment.id}
-                  className="flex flex-wrap items-center gap-3 rounded-md border border-slate-200 p-3"
-                >
-                  <span>{attachment.mimeType}</span>
-                  <span>{attachment.sizeBytes.toLocaleString()} bytes</span>
-                  <time dateTime={attachment.createdAt}>
-                    {attachment.createdAt.slice(0, 10)}
-                  </time>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    aria-pressed={attachment.id === selectedAttachmentId}
-                    onClick={() => setSelectedAttachmentId(attachment.id)}
-                  >
-                    View photo {index + 1}
-                  </Button>
-                </li>
+                <ClaimPhotoThumbnail
+                  key={`${claimId}:${attachment.id}`}
+                  accessToken={accessToken}
+                  claimId={claimId}
+                  attachment={attachment}
+                  index={index}
+                  onOpen={() => setSelectedAttachmentId(attachment.id)}
+                />
               ))}
             </ul>
             {selectedAttachment && (
-              <ClaimPhotoViewer
-                key={selectedAttachment.id}
+              <ClaimPhotoDialog
+                key={claimId}
                 accessToken={accessToken}
                 claimId={claimId}
                 attachmentId={selectedAttachment.id}
+                index={result.data.indexOf(selectedAttachment)}
+                total={result.data.length}
+                onClose={() => setSelectedAttachmentId(null)}
+                onPrevious={() =>
+                  setSelectedAttachmentId(
+                    result.data[result.data.indexOf(selectedAttachment) - 1]
+                      ?.id ?? selectedAttachment.id,
+                  )
+                }
+                onNext={() =>
+                  setSelectedAttachmentId(
+                    result.data[result.data.indexOf(selectedAttachment) + 1]
+                      ?.id ?? selectedAttachment.id,
+                  )
+                }
               />
             )}
           </>
@@ -101,15 +127,18 @@ export function ClaimAttachmentsPanel({
 
   return (
     <section aria-label="Claim photos" className="mt-6 grid gap-3">
-      <h3>Claim photos</h3>
-      <Button
-        type="button"
-        variant="outline"
-        disabled={result.status === 'checking'}
-        onClick={() => setRefreshKey((current) => current + 1)}
-      >
-        Refresh photos
-      </Button>
+      <div className="flex items-center justify-between gap-3">
+        <h3>Claim photos</h3>
+        <RefreshButton
+          label="Refresh photos"
+          loading={result.status === 'checking'}
+          disabled={result.status === 'checking'}
+          onClick={() => setRefreshKey((current) => current + 1)}
+        />
+      </div>
+      {children && (
+        <div className="flex justify-center px-2 py-4 sm:px-6">{children}</div>
+      )}
       {content}
     </section>
   );

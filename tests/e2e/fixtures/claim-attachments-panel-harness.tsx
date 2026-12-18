@@ -1,5 +1,6 @@
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import '../../../apps/web/src/styles.css';
 import { ClaimAttachmentsPanel } from '../../../apps/web/src/components/claim-attachments-panel';
 
 function Harness() {
@@ -19,6 +20,9 @@ function Harness() {
         Re-render parent
       </button>
       <button onClick={() => setToken('')}>Clear token</button>
+      <button onClick={() => setToken('second-fictional-token')}>
+        Change token
+      </button>
       <button onClick={() => setClaimId('')}>Clear claim</button>
       <button
         onClick={() => setClaimId('44444444-4444-4444-8444-444444444444')}

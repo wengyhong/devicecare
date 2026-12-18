@@ -15,6 +15,7 @@ import { AppModule } from '../src/app.module.js';
 import type { SupabaseTokenClaims } from '../src/auth/supabase-token.schema.js';
 import { SupabaseTokenService } from '../src/auth/supabase-token.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import {
   ClaimHistoryAction,
   ClaimStatus,
@@ -72,6 +73,11 @@ describe('Claims HTTP endpoints', () => {
   const findPurchase =
     jest.fn<(query: unknown) => Promise<typeof purchase | null>>();
   const create = jest.fn<(query: unknown) => Promise<typeof saved>>();
+  const outboxCreate = jest.fn<(query: unknown) => Promise<unknown>>();
+  const tx = {
+    claim: { create },
+    outboxEvent: { create: outboxCreate },
+  } as unknown as Prisma.TransactionClient;
   const summary = {
     id: saved.id,
     type: saved.type,
@@ -119,7 +125,12 @@ describe('Claims HTTP endpoints', () => {
   const count = jest.fn<(query: unknown) => Promise<number>>();
   const transaction =
     jest.fn<
-      (queries: Promise<unknown>[], options: unknown) => Promise<unknown[]>
+      (
+        queries:
+          | Promise<unknown>[]
+          | ((tx: Prisma.TransactionClient) => Promise<unknown>),
+        options?: unknown,
+      ) => Promise<unknown>
     >();
   let app: INestApplication | undefined;
 
@@ -144,12 +155,17 @@ describe('Claims HTTP endpoints', () => {
     findStaff.mockReset().mockResolvedValue(profile);
     findPurchase.mockReset().mockResolvedValue(purchase);
     create.mockReset().mockResolvedValue(saved);
+    outboxCreate
+      .mockReset()
+      .mockResolvedValue({ id: 'fictional-outbox-event' });
     findDetail.mockReset().mockResolvedValue(details);
     findMany.mockReset().mockResolvedValue([summary]);
     count.mockReset().mockResolvedValue(3);
     transaction
       .mockReset()
-      .mockImplementation((queries) => Promise.all(queries));
+      .mockImplementation((queries) =>
+        Array.isArray(queries) ? Promise.all(queries) : queries(tx),
+      );
     const module = await Test.createTestingModule({
       imports: [
         AppModule.register(
@@ -185,6 +201,22 @@ describe('Claims HTTP endpoints', () => {
   function post() {
     return request(app!.getHttpServer()).post('/api/claims');
   }
+
+  it('returns a generic 500 when saving the outbox event fails instead of acknowledging submission', async () => {
+    outboxCreate.mockRejectedValue(
+      new Error('Private outbox database details'),
+    );
+    const response = await post()
+      .set('Authorization', 'Bearer fictional-token')
+      .send(input)
+      .expect(500);
+    expect(response.body).toEqual({
+      statusCode: 500,
+      message: 'Internal server error',
+    });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(outboxCreate).toHaveBeenCalledTimes(1);
+  });
 
   describe('Append-only application history boundary', () => {
     it.each([

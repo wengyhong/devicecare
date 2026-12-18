@@ -1,3 +1,4 @@
+import { RefreshButton } from './ui/refresh-button';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { StaffAccess } from '@/auth/staff-access';
@@ -6,7 +7,7 @@ import { DashboardMetrics } from './dashboard-metrics';
 import { DashboardStatusCounts } from './dashboard-status-counts';
 import { DashboardStoreCounts } from './dashboard-store-counts';
 import { DashboardWorkQueue } from './dashboard-work-queue';
-import { Button } from './ui/button';
+import { RecentClaimsPanel } from './recent-claims-panel';
 
 type Props = {
   accessToken: string;
@@ -48,17 +49,11 @@ export function DashboardPanel({
     case 'ready':
       content = (
         <div className="grid min-w-0 gap-6">
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted-foreground">
             Updated{' '}
             <time dateTime={result.data.generatedAt}>
               {new Date(result.data.generatedAt).toLocaleString()}
             </time>
-            . Times are shown in your local timezone.
-          </p>
-          <p className="text-sm text-slate-600">
-            Fictional assessment SLA: {result.data.assessmentSlaHours} elapsed
-            hours from submission, including weekends. Counts cover claims
-            permitted to your account across all available history.
           </p>
           <DashboardMetrics data={result.data} />
           <DashboardStatusCounts counts={result.data.claimsByStatus} />
@@ -68,6 +63,9 @@ export function DashboardPanel({
             staffRole={staffRole}
             onSelect={onSelect}
           />
+          {staffRole === 'STORE_STAFF' && (
+            <RecentClaimsPanel accessToken={accessToken} onSelect={onSelect} />
+          )}
         </div>
       );
       break;
@@ -80,14 +78,12 @@ export function DashboardPanel({
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2>Operational dashboard</h2>
-        <Button
-          type="button"
-          variant="outline"
+        <RefreshButton
+          label="Refresh dashboard"
+          loading={result.status === 'checking'}
           disabled={result.status === 'checking'}
           onClick={() => setRefreshKey((current) => current + 1)}
-        >
-          Refresh dashboard
-        </Button>
+        />
       </div>
       {content}
     </section>

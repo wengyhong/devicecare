@@ -55,24 +55,79 @@ The development project's **Enable Data API** setting was confirmed disabled in 
 
 ## Role matrix
 
-Each staff profile has one application role initially. A role permits an operation only within the scope shown below. The core device/claim operations, including decision recording and action completion, enforce these rules. Customer reply preparation and staff-management operations remain future work.
+Each staff profile has one application role initially. A role permits an operation only within the scope shown below. The core device/claim operations, including decision recording and action completion, and AI summary/reply operations enforce these rules. Staff-management operations remain future work.
 
-| Operation                                         | Store staff     | Warehouse staff | Support staff   | Admin      |
-| ------------------------------------------------- | --------------- | --------------- | --------------- | ---------- |
-| Register devices and purchases                    | Assigned stores | No              | No              | All stores |
-| Look up devices and purchases by serial           | Assigned stores | No              | No              | All stores |
-| Submit claims                                     | Assigned stores | No              | No              | All stores |
-| View claims and history                           | Assigned stores | Assigned claims | Assigned stores | All claims |
-| List eligible warehouse assessors                 | No              | No              | No              | Yes        |
-| Assign or reassign warehouse assessor             | No              | No              | No              | All claims |
-| Begin assessment                                  | No              | Assigned claims | No              | No         |
-| Complete assessment                               | No              | Assigned claims | No              | No         |
-| Record repair, replacement, or rejection decision | No              | No              | No              | All claims |
-| Record action completion and resolve              | No              | Assigned claims | No              | All claims |
-| Prepare customer reply drafts                     | No              | No              | Assigned stores | All claims |
-| Manage staff roles and store assignments          | No              | No              | No              | Yes        |
+| Operation                                              | Store staff     | Warehouse staff | Support staff   | Admin      |
+| ------------------------------------------------------ | --------------- | --------------- | --------------- | ---------- |
+| Register devices and purchases                         | Assigned stores | No              | No              | All stores |
+| Look up devices and purchases by serial                | Assigned stores | No              | No              | All stores |
+| Submit claims                                          | Assigned stores | No              | No              | All stores |
+| View claims and history                                | Assigned stores | Assigned claims | Assigned stores | All claims |
+| Generate claim summaries                               | Assigned stores | Assigned claims | Assigned stores | All claims |
+| List eligible warehouse assessors                      | No              | No              | No              | Yes        |
+| Assign or reassign warehouse assessor                  | No              | No              | No              | All claims |
+| Begin assessment                                       | No              | Assigned claims | No              | No         |
+| Complete assessment                                    | No              | Assigned claims | No              | No         |
+| Record repair, replacement, or rejection decision      | No              | No              | No              | All claims |
+| Record action completion and resolve                   | No              | Assigned claims | No              | All claims |
+| Generate, view, edit, and review customer reply drafts | No              | No              | Assigned stores | All claims |
+| Manage staff roles and store assignments               | No              | No              | No              | Yes        |
 
 Admins manage assessment assignment but cannot act as warehouse assessors under this single-role baseline. Warehouse staff must be assigned the claim to begin or complete its assessment. An assignment target must be an eligible warehouse staff profile; assigning a claim does not grant its recipient a different role.
+
+## AI permissions
+
+Summary generation follows the claim read scope. Reply generation, reads, edits, and human review require active Support staff within assigned stores or Admin across claims. Store and Warehouse staff cannot perform draft operations. NestJS enforces these permissions; frontend visibility does not establish authority.
+
+The server derives facts, policy, roles, assignments, generation metadata, and reviewer identity from verified access and server-owned sources. Provider keys stay in NestJS. Missing and inaccessible claims/drafts return 404 within a permitted operation; a role without draft permission receives 403. Nested draft operations match both claim and draft IDs.
+
+Editing/review require the inspected draft version and a current source claim version. Editing clears approval. Review records the current staff ID/time and increments the draft version without changing the claim or sending a message. Multiple drafts may be reviewed independently, but outdated drafts require regeneration before editing or review. Conflicting or repeated reviews are rejected rather than approving unseen content.
+
+See [AI behaviour and evidence](ai-assistance.md) and the [Milestone 8 checkpoint](milestone-8.md) for API/database tests and local live checks. AI does not decide eligibility, select outcomes, or exercise staff authority autonomously. Administrative staff management/provisioning remains outside this feature.
+
+## Automation permissions
+
+Milestone 7 permission baseline, agreed on **10 December 2026** and locally verified through **15 December 2026**. Claim submission enqueues its event in the same transaction as the claim and initial history. The API implements authenticated callbacks, idempotent preview processing, bounded delivery retries, expired-lease recovery, admin event and preview reads, audited manual retry, and scheduled overdue follow-ups.
+
+| Operation                                        | Allowed caller                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| Submit a claim and enqueue its event             | Store staff within their assigned stores, or admin across stores, under the existing claim-submission rules. |
+| Process an event into a notification preview     | n8n using a dedicated server-only callback credential.                                                       |
+| View the development inbox and failed-event list | Authenticated, active admin, resolved on the server.                                                         |
+| Manually retry a failed event                    | Authenticated, active admin; the service must also verify that the event is eligible for retry.              |
+| Claim queued work and record delivery attempts   | Internal backend worker; no public endpoint.                                                                 |
+
+- Staff access tokens, including admin tokens, do not grant callback access. The callback has a separate service-to-service authentication boundary; a staff role supplied in a request cannot establish that authority.
+- NestJS-to-n8n webhook delivery and n8n-to-NestJS callbacks use separate credentials. Credentials remain server-side and outside frontend code, URLs, logs, committed environment files, and workflow exports. Examples use placeholders; callback processing must not be enabled without its configured credential.
+- The receiver accepts only an event reference and loads the stored event and its claim/store references from PostgreSQL. Request-supplied claim IDs, store IDs, roles, or actor identities cannot broaden access or redirect processing to another claim. Stored event type, version, and payload are validated before creating a preview.
+- Notification processing uses the event ID as its idempotency identity. Repeated delivery returns the existing preview without creating another record or replacing its saved content. The unique `NotificationPreview.eventId` constraint supports this boundary; service, HTTP, and PostgreSQL tests cover validation, duplicate processing, concurrency, and rollback.
+- Notification previews do not send customer messages. A `processed` confirmation means the preview record was persisted or already existed. The worker marks an event `DELIVERED` only after accepting the matching confirmation and atomically completing its active delivery attempt. This confirms a development preview, not customer-message delivery.
+- The worker starts when outgoing delivery is configured. Configuration requires separate outgoing and callback credentials. Each cycle recovers at most one expired lease and dispatches at most one pending event; cycles do not overlap within a worker. HTTP delivery runs outside database transactions. Conditional updates check lease ownership, expiry, and, where used for retry decisions, the attempt count. A stale worker cannot overwrite a newer lease.
+- Automatic delivery allows five total attempts, including the first attempt. Retryable failures use delays of 5, 10, 20, and 40 seconds; timing also includes HTTP duration and polling. Non-retryable failures or an exhausted attempt budget leave the event `FAILED`. An expired lease records an unknown outcome as `LEASE_EXPIRED`, then reschedules or fails the event under the same attempt budget. Event IDs remain stable across retries, and attempt numbers are never reset. This design controls duplicates; it does not promise exactly-once external delivery.
+- Event reads, inbox reads, and manual retries enforce active admin access in NestJS on every request. Frontend visibility is only a convenience. The overdue scanner is an internal worker and has no public enqueue endpoint.
+
+### Manual retry policy
+
+Agreed and implemented on **14 December 2026**. Local delivery after manual retry and its saved audit record were verified. See [the admin automation checkpoint](automation.md) for implementation details, evidence, and remaining limits.
+
+- Only an authenticated, active admin, resolved on the server, may request a manual retry. Only an event currently in `FAILED` is eligible.
+- Each accepted request authorises one additional delivery attempt. Persist that allowance so the worker can enforce it, including when an event failed before exhausting its initial automatic attempt budget. Manual retry does not start another automatic retry cycle.
+- Preserve the event ID, deduplication key, lifetime attempt count, and all previous delivery attempts. Attempt numbers continue increasing; never reset the counter.
+- Record the requesting staff identity and request time using server-verified identity and server time. Save the audit record, additional allowance, and requeue operation in one transaction.
+- Requeue the event for the existing worker. The manual-retry HTTP endpoint does not contact n8n directly or mark delivery successful.
+- Use a conditional update against the failed state and expected lifetime attempt count so concurrent or repeated requests for the same failed state cannot grant multiple additional attempts. A later failure requires a fresh request against its new attempt count.
+- If the additional attempt fails or its lease expires, return the event to `FAILED` without an automatic retry. A valid matching success confirmation completes the event under the existing delivery rules.
+
+### Automation checkpoint evidence
+
+At the 11 December checkpoint, the local workflow used n8n **3.5.6** and the sequence **Webhook → HTTP Request → Respond to Webhook**. Separate Header Auth credentials protected each direction. The submission callback accepted `{ eventId }`, persisted or found the preview, and returned its confirmation before n8n responded to the sender. The current export and its credential setup are documented in the [automation completion checkpoint](automation.md#import-the-local-n8n-workflow).
+
+- Manual and automatic delivery returned the same notification ID for the same event. PostgreSQL confirmed one preview despite repeated processing.
+- The local n8n test webhook rejected both missing and incorrect credentials with **403**. The published local endpoint also rejected a request without credentials.
+- During an n8n outage, a new claim remained `SUBMITTED` with its initial history and durable outbox event. One event exhausted five attempts and remained `FAILED` with no preview. A second event recovered after n8n restarted: attempts one through three failed, attempt four succeeded with HTTP **200**, and PostgreSQL confirmed a cleared lease and exactly one preview.
+- The backend regression suite passed **2,335 tests across 118 suites** at this checkpoint. The full isolated PostgreSQL suite passed **697 tests across 14 suites**, including **246 outbox tests**. Worker tests cover delayed startup, disabled configuration, repeated cycles, no overlap, controlled error logging, retrying cycles after errors, and shutdown that waits for active work before database disconnection. Repository lint and formatting, the API build, and Docker Compose configuration checks also passed before the checkpoint commit.
+
+The [15 December completion checkpoint](automation.md) records the admin event list, attempt history, authorised manual retry, preview inbox, overdue follow-ups, and a clean import of both workflow branches. All delivery evidence is for local development notification previews. Deployed automation remains unverified, and no customer messages were sent.
 
 ## Identity and server-owned authority
 

@@ -9,6 +9,43 @@ import {
 } from './helpers/auth-mock.js';
 
 const entry = fictionalClaimHistory[0];
+
+for (const width of [375, 1280]) {
+  test(`history cards wrap long changes at ${width}px`, async ({
+    page,
+    services,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    services.getClaimHistory = (route) =>
+      route.fulfill({
+        json: [
+          {
+            ...entry,
+            changes: {
+              findings: 'Fictional inspection notes. '.repeat(35),
+              assignedAssessorId: 'a'.repeat(160),
+            },
+          },
+        ],
+      });
+    await open(page);
+    const region = history(page);
+    await region.getByText('Recorded changes', { exact: true }).click();
+    await expect(region.getByRole('term')).toHaveText([
+      'Findings',
+      'Assigned assessor reference',
+    ]);
+    const card = region.getByRole('listitem');
+    expect(
+      await card.evaluate(
+        (element) => element.scrollWidth <= element.clientWidth + 1,
+      ),
+    ).toBe(true);
+    await region.screenshot({
+      path: testInfo.outputPath(`history-${width}.png`),
+    });
+  });
+}
 function history(page: Page) {
   return page.getByRole('region', { name: 'Claim history', exact: true });
 }
@@ -16,7 +53,7 @@ function details(page: Page) {
   return page.getByRole('region', { name: 'Claim details', exact: true });
 }
 async function open(page: Page) {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: fictionalClaimDetails.id, exact: true })
@@ -307,6 +344,7 @@ test('discarded history for a previous claim cannot replace the selected claim h
     await expect
       .poll(() => services.claimHistoryCalls.length)
       .toBeGreaterThan(0);
+    await page.getByRole('link', { name: 'Claims', exact: true }).click();
     await page
       .getByRole('region', { name: 'Claims', exact: true })
       .getByRole('button', { name: secondId, exact: true })
@@ -345,7 +383,7 @@ for (const action of ['close', 'sign out']) {
         .toBeGreaterThan(0);
       if (action === 'close')
         await details(page)
-          .getByRole('button', { name: 'Close details' })
+          .getByRole('button', { name: 'Back from claim details' })
           .click();
       else
         await page

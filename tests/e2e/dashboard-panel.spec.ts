@@ -5,6 +5,7 @@ import {
   signIn,
   fictionalStaff,
   fictionalClaimDetails,
+  fictionalClaimList,
 } from './helpers/auth-mock.js';
 
 const claim = fictionalClaimDetails;
@@ -47,15 +48,16 @@ function panel(page: Page) {
     exact: true,
   });
 }
-function queue(page: Page) {
+function activity(page: Page, role = 'STORE_STAFF') {
   return panel(page).getByRole('region', {
-    name: 'Your work queue',
+    name: role === 'STORE_STAFF' ? 'Recent claims' : 'Your work queue',
     exact: true,
   });
 }
 
 test.beforeEach(async ({ services }) => {
-  services.getDashboard = (route) => route.fulfill({ json: summary });
+  services.getDashboard = (route) =>
+    route.fulfill({ json: { ...summary, workQueue: { total: 0, items: [] } } });
 });
 
 test('does not mount or request the dashboard while signed out', async ({
@@ -80,6 +82,16 @@ for (const role of [
   }) => {
     services.staff = (route) =>
       route.fulfill({ json: { ...fictionalStaff, role } });
+    services.getDashboard = (route) =>
+      route.fulfill({
+        json: {
+          ...summary,
+          workQueue:
+            role === 'STORE_STAFF'
+              ? { total: 0, items: [] }
+              : summary.workQueue,
+        },
+      });
     await signIn(page);
     await expect(panel(page).locator('dl').first().locator('dd')).toHaveText([
       '12',
@@ -98,10 +110,19 @@ for (const role of [
       'Claims',
     ]);
     await expect(stores.getByRole('cell')).toHaveText([item.storeName, '14']);
-    await expect(queue(page)).toContainText('Showing 1 of 12 matching claims');
-    await expect(panel(page)).toContainText(
-      'Fictional assessment SLA: 48 elapsed hours',
-    );
+    await expect(
+      panel(page)
+        .getByRole('region', { name: 'Claims by status' })
+        .getByRole('link'),
+    ).toHaveCount(5);
+    if (role === 'STORE_STAFF') {
+      await expect(
+        page.getByRole('region', { name: 'Your work queue', exact: true }),
+      ).toContainText('No claims need your attention.');
+      await expect(activity(page, role).getByRole('table')).toBeVisible();
+    } else {
+      await expect(activity(page, role).getByRole('table')).toBeVisible();
+    }
     await expect(panel(page).locator('time').first()).toHaveAttribute(
       'datetime',
       summary.generatedAt,
@@ -138,13 +159,142 @@ test('shows all empty states while preserving zero resolution hours', async ({
         workQueue: { total: 0, items: [] },
       },
     });
+  services.getClaims = (route) =>
+    route.fulfill({
+      json: { ...fictionalClaimList, pageSize: 5, total: 0, items: [] },
+    });
   await signIn(page);
   await expect(panel(page)).toContainText('0.0 hours');
   await expect(panel(page)).toContainText(
     'No claims available for your assigned access.',
   );
-  await expect(queue(page)).toContainText('No claims need your attention.');
+  await expect(activity(page)).toContainText(
+    'No claims found for your assigned stores.',
+  );
   await expect(panel(page).getByRole('table')).toHaveCount(0);
+});
+
+for (const [index, status] of [
+  'SUBMITTED',
+  'ASSESSMENT',
+  'DECISION_PENDING',
+  'ACTION_IN_PROGRESS',
+  'RESOLVED',
+].entries()) {
+  test(`the ${status} status card opens the matching Claims filter`, async ({
+    page,
+    services,
+  }) => {
+    services.getClaims = (route) => {
+      const url = new URL(route.request().url());
+      return route.fulfill({
+        json: {
+          ...fictionalClaimList,
+          pageSize: Number(url.searchParams.get('pageSize')),
+          items: [
+            {
+              ...fictionalClaimList.items[0],
+              status: url.searchParams.get('status') ?? 'SUBMITTED',
+            },
+          ],
+        },
+      });
+    };
+    await signIn(page);
+    const card = panel(page)
+      .getByRole('region', { name: 'Claims by status' })
+      .locator('dl > div')
+      .nth(index);
+    const bounds = (await card.boundingBox())!;
+    // Check the entire card hit area, including space outside its text.
+    await card.click({
+      position: { x: bounds.width - 8, y: bounds.height - 8 },
+    });
+    await expect(page).toHaveURL(`/claims?status=${status}`);
+    const claims = page.getByRole('region', { name: 'Claims', exact: true });
+    await expect(claims.getByLabel('Claim status')).toHaveValue(status);
+    await expect(claims.getByRole('table')).toBeVisible();
+    const request = services.claimListCalls.at(-1)!;
+    const url = new URL(request.url);
+    expect(url.searchParams.get('status')).toBe(status);
+    expect(url.searchParams.get('page')).toBe('1');
+    expect(request.authorization).toBe(
+      `Bearer ${services.session.access_token}`,
+    );
+    await page.goBack();
+    await expect(page).toHaveURL('/');
+    await expect(panel(page)).toBeVisible();
+  });
+}
+
+test('a status card starts at page one after previously browsing a different filtered page', async ({
+  page,
+  services,
+}) => {
+  services.getClaims = (route) => {
+    const url = new URL(route.request().url());
+    return route.fulfill({
+      json: {
+        ...fictionalClaimList,
+        page: Number(url.searchParams.get('page')),
+        pageSize: Number(url.searchParams.get('pageSize')),
+        total: 61,
+      },
+    });
+  };
+  await signIn(page, '/claims?status=RESOLVED&page=3');
+  await expect(
+    page
+      .getByRole('region', { name: 'Claims', exact: true })
+      .getByRole('table'),
+  ).toBeVisible();
+  await page.getByRole('link', { name: 'Overview', exact: true }).click();
+  await panel(page)
+    .getByRole('link', { name: 'Submitted claims: 9', exact: true })
+    .click();
+  await expect(page).toHaveURL('/claims?status=SUBMITTED');
+  await expect(
+    page
+      .getByRole('region', { name: 'Claims', exact: true })
+      .getByRole('status'),
+  ).toContainText('Page 1');
+  expect(
+    new URL(services.claimListCalls.at(-1)!.url).searchParams.get('page'),
+  ).toBe('1');
+});
+
+test('a zero-count status remains a keyboard-accessible link to the empty filtered list', async ({
+  page,
+  services,
+}) => {
+  services.getDashboard = (route) =>
+    route.fulfill({
+      json: {
+        ...summary,
+        claimsByStatus: { ...summary.claimsByStatus, ASSESSMENT: 0 },
+        workQueue: { total: 0, items: [] },
+      },
+    });
+  services.getClaims = (route) =>
+    route.fulfill({
+      json: {
+        ...fictionalClaimList,
+        pageSize: Number(
+          new URL(route.request().url()).searchParams.get('pageSize'),
+        ),
+        items: [],
+        total: 0,
+      },
+    });
+  await signIn(page);
+  await panel(page)
+    .getByRole('link', { name: 'Assessment claims: 0', exact: true })
+    .focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL('/claims?status=ASSESSMENT');
+  const claims = page.getByRole('region', { name: 'Claims', exact: true });
+  await expect(claims.getByLabel('Claim status')).toHaveValue('ASSESSMENT');
+  await expect(claims).toContainText('No claims found.');
 });
 
 for (const [status, message] of [
@@ -189,7 +339,7 @@ test('refreshes after failure with a disabled button and loading announcement', 
     panel(page).getByRole('button', { name: 'Refresh dashboard' }),
   ).toBeDisabled();
   release();
-  await expect(queue(page).getByRole('table')).toBeVisible();
+  await expect(activity(page).getByRole('table')).toBeVisible();
   await expect(
     panel(page).getByRole('button', { name: 'Refresh dashboard' }),
   ).toBeEnabled();
@@ -208,7 +358,9 @@ for (const { role, status, action } of [
   { role: 'STORE_STAFF', status: 'SUBMITTED', action: 'View claim' },
   { role: 'SUPPORT_STAFF', status: 'SUBMITTED', action: 'View claim' },
 ]) {
-  test(`opens existing details from the ${role} ${action} queue entry`, async ({
+  const source =
+    role === 'STORE_STAFF' ? 'Recent claims' : `${action} queue entry`;
+  test(`opens existing details from ${role} ${source}`, async ({
     page,
     services,
   }) => {
@@ -218,12 +370,16 @@ for (const { role, status, action } of [
       route.fulfill({
         json: {
           ...summary,
-          workQueue: { total: 1, items: [{ ...item, status }] },
+          workQueue:
+            role === 'STORE_STAFF'
+              ? { total: 0, items: [] }
+              : { total: 1, items: [{ ...item, status }] },
         },
       });
     await signIn(page);
-    const button = queue(page).getByRole('button', {
-      name: `${action}: ${item.serialNumber}`,
+    const button = activity(page, role).getByRole('button', {
+      name:
+        role === 'STORE_STAFF' ? claim.id : `${action}: ${item.serialNumber}`,
       exact: true,
     });
     await button.focus();
@@ -235,7 +391,7 @@ for (const { role, status, action } of [
     await expect(details).toHaveCount(1);
     await expect(
       details
-        .locator(':scope > dl')
+        .locator(':scope > .claim-record > dl')
         .getByText(claim.description, { exact: true }),
     ).toBeVisible();
     expect(services.claimDetailCalls.at(-1)?.url).toContain(
@@ -244,23 +400,24 @@ for (const { role, status, action } of [
     expect(services.assignmentCalls).toEqual([]);
     expect(services.assessmentStartCalls).toEqual([]);
     expect(services.decisionCalls).toEqual([]);
-    await details.getByRole('button', { name: 'Close details' }).click();
+    await details
+      .getByRole('button', { name: 'Back from claim details' })
+      .click();
     await expect(details).toHaveCount(0);
   });
 }
 
-test('uses a single details panel for selections from the queue and the claim list', async ({
+test('uses a single details destination for Recent claims and the full claim list', async ({
   page,
 }) => {
   await signIn(page);
-  await queue(page)
-    .getByRole('button', { name: `View claim: ${item.serialNumber}` })
-    .click();
+  await activity(page).getByRole('button', { name: claim.id }).click();
   const details = page.getByRole('region', {
     name: 'Claim details',
     exact: true,
   });
   await expect(details).toHaveCount(1);
+  await page.getByRole('link', { name: 'Claims', exact: true }).click();
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: claim.id, exact: true })
@@ -270,9 +427,7 @@ test('uses a single details panel for selections from the queue and the claim li
 
 test('hides the dashboard and details after sign-out', async ({ page }) => {
   await signIn(page);
-  await queue(page)
-    .getByRole('button', { name: `View claim: ${item.serialNumber}` })
-    .click();
+  await activity(page).getByRole('button', { name: claim.id }).click();
   await expect(
     page.getByRole('region', { name: 'Claim details', exact: true }),
   ).toBeVisible();
@@ -299,8 +454,9 @@ test('refreshes dashboard and claim list after assessor assignment', async ({
         assignedAssessorId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       },
     });
+  services.getDashboard = (route) => route.fulfill({ json: summary });
   await signIn(page);
-  await queue(page)
+  await activity(page, 'ADMIN')
     .getByRole('button', { name: `Assign assessor: ${item.serialNumber}` })
     .click();
   const form = page.getByRole('form', { name: 'Assign warehouse assessor' });
@@ -313,9 +469,11 @@ test('refreshes dashboard and claim list after assessor assignment', async ({
   await form
     .getByRole('button', { name: 'Assign assessor', exact: true })
     .click();
+  await page.getByRole('link', { name: 'Overview', exact: true }).click();
   await expect
     .poll(() => services.dashboardCalls.length)
     .toBeGreaterThan(dashboardBefore);
+  await page.getByRole('link', { name: 'Claims', exact: true }).click();
   await expect
     .poll(() => services.claimListCalls.length)
     .toBeGreaterThan(listBefore);
@@ -326,8 +484,8 @@ for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page);
     await expect(
-      queue(page).getByRole('button', {
-        name: `View claim: ${item.serialNumber}`,
+      activity(page).getByRole('button', {
+        name: claim.id,
       }),
     ).toBeVisible();
     expect(

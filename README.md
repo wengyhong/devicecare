@@ -413,15 +413,37 @@ The authenticated dashboard displays scoped open claims, counts by status and st
 
 The full **1,017 mocked-service browser tests** and **1,940 backend Jest tests across 103 suites** passed, along with the frontend production build, type checking, targeted lint, and formatting checks. Dashboard development also passed **84 isolated PostgreSQL integration tests**; the full database suite was not rerun at this checkpoint. The developer reported live store, warehouse, admin, and assignment-refresh checks matching expectations. A separate live support-account check remains unverified. See [dashboard definitions, evidence, and limitations](docs/dashboard.md), including in-memory aggregation costs and the absence of background polling. Deployment remains unverified.
 
+## Milestone 7: reliable automation
+
+Claim submission now saves a durable outbox event atomically with the claim and initial history. A backend worker sends events to local n8n 3.5.6, validates the callback confirmation, and records delivery attempts with bounded retries and expired-lease recovery. The receiver creates one development notification preview per event ID. Local authentication rejection, repeated processing, automatic delivery, and recovery after an n8n outage were verified; no customer messages are sent.
+
+At the **11 December** checkpoint, the backend regression suite passed **2,335 tests across 118 suites**, and the full isolated PostgreSQL suite passed **697 tests across 14 suites**. These are historical full-suite results, not a full-suite verification of subsequent changes. See [the automation permission baseline](docs/permissions.md#automation-permissions) for delivery semantics.
+
+The **15 December** [automation completion checkpoint](docs/automation.md) covers the admin event list, attempt history, audited manual retries, notification preview inbox, and scheduled overdue follow-ups. A local scan delivered an overdue follow-up, and a subsequent scan kept the count at one. Both branches of the [portable n8n workflow](workflows/n8n/devicecare-automation.json) were tested after a clean import. Deployed automation remains unverified.
+
+The **18 December** [local staff email follow-up](docs/staff-email-automation.md) adds submission notices to Admin for assessor assignment and decision notices to Support. The developer verified both through Docker n8n and Mailpit, including claim saving during an inbox outage and later email recovery. The new workflow export contains no credentials; real recipient routing and external delivery remain unverified. SMTP retries may produce duplicate email.
+
+## Milestone 8: AI assistance
+
+Staff can generate scoped claim summaries. Support staff within assigned stores and Admin can generate, edit, and explicitly review saved customer reply drafts. Gemini runs exclusively through NestJS, with a credential-free mock mode, structured output validation, and checks that reply references were supplied. Editing clears approval; changed claims make old drafts outdated. Neither generation nor human review sends messages or changes claim decisions.
+
+The **16 December** [Milestone 8 closing checkpoint](docs/milestone-8.md) records developer-reported backend/database suite passes and local live walkthroughs, the assistant-verified full **1,355-test browser run**, and build/type/lint/format evidence. It also records the shared mock-fixture omission corrected during full-suite verification. See [AI setup and evaluation](docs/ai-assistance.md) for prompt revisions, unsupported wording observed during evaluation, and remaining limits.
+
+## Frontend screens and navigation
+
+The workspace now has separate Overview (`/`), Claims (`/claims`), shared claim details (`/claims/:claimId`), Devices (`/devices`), and Admin Automation (`/automation/events` and `/automation/previews`) screens. Role-aware navigation, direct links, browser history, and URL-based claim filters replace the original single-page collection of panels. The sign-in screen is `/sign-in`; NestJS continues enforcing every protected operation.
+
+See [frontend navigation and verification](docs/frontend-navigation.md) for the screen map, state/refresh behavior, mobile navigation, testing evidence, and the SPA hosting rewrite required for deployed direct links. This frontend interlude precedes Milestone 9.
+
 ## Planned work and limitations
 
 The 8 December Milestone 5 checkpoint passed **1,833 backend tests**, **365 PostgreSQL tests**, and **950 mocked-service browser tests**, plus type checks, builds, and ESLint on rerun. On 9 December, review confirmed that the 200 files reported after running Prettier were identical to committed content: Git's CRLF checkout behaviour conflicted with Prettier's LF output. The root `.gitattributes` now specifies `* text=auto eol=lf`. Formatting, lint, and both workspace type checks passed; the full test suites were not rerun for this line-ending-only follow-up. See the checkpoint for the live-cleanup verification gap and other limits.
 
-The next feature milestone is Milestone 7: reliable n8n automation. Staff-triggered AI drafts, broader hardening, CI, Docker application builds, and deployment follow later. The Milestone 5 checkpoint records the line-ending correction and attachment verification limits; the dashboard document records the Milestone 6 evidence and remaining limits.
+Milestones 7 and 8 have completed their local implementation checkpoints. Milestone 9 reviews verification and hardening across the application; CI, Docker application builds, and deployment follow in Milestone 10. The Milestone 5 checkpoint records the line-ending correction and attachment verification limits; the dashboard and AI documents record their evidence and remaining limits.
 
 History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store photo denial walkthrough is recorded; a complete real-service Playwright journey is unverified. Automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
 
-Application data is still in local Docker PostgreSQL. Supabase Auth and private Storage are live in the development project. Hosted application PostgreSQL, n8n, an LLM provider, application deployment, and production operational behaviour are unconfigured or unverified. No real refunds, payments, or customer messages are implemented.
+Application data is still in local Docker PostgreSQL. Supabase Auth and private Storage are live in the development project, n8n runs locally in Docker, and Gemini has local live verification for the observed fictional AI cases. Hosted application PostgreSQL, deployed n8n, application deployment, and production operational behaviour remain unconfigured or unverified. No real refunds, payments, or customer messages are implemented.
 
 ## AI assistance
 

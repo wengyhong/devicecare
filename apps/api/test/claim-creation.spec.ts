@@ -10,10 +10,12 @@ import {
 import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import { ClaimsService } from '../src/claims/claims.service.js';
+import { OutboxService } from '../src/automation/outbox.service.js';
 import { RETURN_WINDOW_DAYS } from '../src/claims/claim-policy.js';
 import type { CreateClaimInput } from '../src/claims/create-claim.schema.js';
 import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import { PrismaService } from '../src/database/prisma.service.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import {
   ClaimHistoryAction,
   ClaimStatus,
@@ -53,6 +55,23 @@ describe('Claim creation', () => {
   const findFirst =
     jest.fn<(query: unknown) => Promise<typeof purchase | null>>();
   const create = jest.fn<(query: unknown) => Promise<typeof claim>>();
+  const outsideCreate = jest.fn<(query: unknown) => Promise<typeof claim>>();
+  const tx = { claim: { create } } as unknown as Prisma.TransactionClient;
+  const transaction =
+    jest.fn<
+      (
+        callback: (tx: Prisma.TransactionClient) => Promise<typeof claim>,
+      ) => Promise<typeof claim>
+    >();
+  const enqueue =
+    jest.fn<
+      (
+        claimId: string,
+        storeId: string,
+        occurredAt: Date,
+        tx: Prisma.TransactionClient,
+      ) => Promise<void>
+    >();
   let module: TestingModule | undefined;
   let service: ClaimsService;
 
@@ -60,13 +79,24 @@ describe('Claim creation', () => {
     jest.useFakeTimers({ now: timestamp });
     findFirst.mockReset().mockResolvedValue(purchase);
     create.mockReset().mockResolvedValue(claim);
+    outsideCreate.mockReset();
+    transaction.mockReset().mockImplementation((callback) => callback(tx));
+    enqueue.mockReset().mockResolvedValue(undefined);
     module = await Test.createTestingModule({
       providers: [
         ClaimsService,
+        {
+          provide: OutboxService,
+          useValue: { enqueueClaimSubmitted: enqueue },
+        },
         { provide: RETURN_WINDOW_DAYS, useValue: 14 },
         {
           provide: PrismaService,
-          useValue: { purchaseRecord: { findFirst }, claim: { create } },
+          useValue: {
+            purchaseRecord: { findFirst },
+            claim: { create: outsideCreate },
+            $transaction: transaction,
+          },
         },
       ],
     }).compile();
@@ -93,6 +123,14 @@ describe('Claim creation', () => {
         }),
       );
       expect(create).toHaveBeenCalledTimes(1);
+      expect(outsideCreate).not.toHaveBeenCalled();
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(enqueue).toHaveBeenCalledWith(
+        claim.id,
+        purchase.storeId,
+        claim.createdAt,
+        tx,
+      );
       expect(create).toHaveBeenCalledWith({
         data: {
           purchaseRecordId: purchase.id,
@@ -145,6 +183,8 @@ describe('Claim creation', () => {
       ).rejects.toMatchObject({ status: 403 });
       expect(findFirst).not.toHaveBeenCalled();
       expect(create).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
     },
   );
 
@@ -189,7 +229,11 @@ describe('Claim creation', () => {
   });
 
   it('uses the injected return window and records it in history', async () => {
-    const configured = new ClaimsService(module!.get(PrismaService), 30);
+    const configured = new ClaimsService(
+      module!.get(PrismaService),
+      30,
+      module!.get(OutboxService),
+    );
     jest.setSystemTime(new Date('2026-12-31T04:00:00Z'));
     await expect(
       configured.create({ ...input, type: ClaimType.RETURN }, staff),
@@ -230,5 +274,57 @@ describe('Claim creation', () => {
     create.mockRejectedValue(failure);
     await expect(service.create(input, staff)).rejects.toBe(failure);
     expect(create).toHaveBeenCalledTimes(1);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('propagates enqueue failure without retrying or reporting claim success', async () => {
+    const failure = new Error('Fictional enqueue failure');
+    enqueue.mockRejectedValueOnce(failure);
+    await expect(service.create(input, staff)).rejects.toBe(failure);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(outsideCreate).not.toHaveBeenCalled();
+  });
+
+  it('does not write when the transaction cannot start', async () => {
+    const failure = new Error('Fictional transaction start failure');
+    transaction.mockRejectedValueOnce(failure);
+    await expect(service.create(input, staff)).rejects.toBe(failure);
+    expect(create).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it('propagates commit failure after the transaction callback completes', async () => {
+    const failure = new Error('Fictional transaction commit failure');
+    transaction.mockImplementationOnce(async (callback) => {
+      await callback(tx);
+      throw failure;
+    });
+    await expect(service.create(input, staff)).rejects.toBe(failure);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for enqueue completion before returning the claim', async () => {
+    let complete!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      complete = resolve;
+    });
+    enqueue.mockImplementationOnce(() => {
+      entered();
+      return gate;
+    });
+    let settled = false;
+    const pending = service.create(input, staff).then((result) => {
+      settled = true;
+      return result;
+    });
+    await started;
+    expect(settled).toBe(false);
+    complete();
+    await expect(pending).resolves.toBe(claim);
   });
 });

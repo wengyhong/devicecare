@@ -11,6 +11,7 @@ import { Test } from '@nestjs/testing';
 import type { TestingModule } from '@nestjs/testing';
 import type { StaffAccess } from '../src/auth/staff-access.service.js';
 import { ClaimsService } from '../src/claims/claims.service.js';
+import { OutboxService } from '../src/automation/outbox.service.js';
 import { RETURN_WINDOW_DAYS } from '../src/claims/claim-policy.js';
 import { PrismaService } from '../src/database/prisma.service.js';
 import { ClaimStatus, StaffRole } from '../src/generated/prisma/enums.js';
@@ -29,6 +30,7 @@ describe('Claim eligibility for recording a decision', () => {
     version: number;
     assessment: { id: string } | null;
     decision: { id: string } | null;
+    purchaseRecord: { storeId: string };
   };
   const claim: DecisionClaim = {
     id: claimId,
@@ -36,6 +38,7 @@ describe('Claim eligibility for recording a decision', () => {
     version: 5,
     assessment: { id: '33333333-3333-4333-8333-333333333333' },
     decision: null,
+    purchaseRecord: { storeId: '77777777-7777-4777-8777-777777777777' },
   };
   const query = {
     where: { id: claimId },
@@ -45,6 +48,7 @@ describe('Claim eligibility for recording a decision', () => {
       version: true,
       assessment: { select: { id: true } },
       decision: { select: { id: true } },
+      purchaseRecord: { select: { storeId: true } },
     },
   };
   const findUnique =
@@ -58,6 +62,7 @@ describe('Claim eligibility for recording a decision', () => {
     module = await Test.createTestingModule({
       providers: [
         ClaimsService,
+        OutboxService,
         { provide: RETURN_WINDOW_DAYS, useValue: 14 },
         { provide: PrismaService, useValue: { claim: { findUnique } } },
       ],

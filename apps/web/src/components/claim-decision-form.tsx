@@ -43,8 +43,7 @@ export function ClaimDecisionForm({
   const inFlight = useRef(false);
   const mounted = useRef(false);
   const disabled = pending || recorded || requiresRefresh;
-  const controlClassName =
-    'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500';
+  const controlClassName = 'form-control';
 
   useEffect(() => {
     mounted.current = true;
@@ -99,10 +98,9 @@ export function ClaimDecisionForm({
       aria-labelledby={titleId}
       aria-busy={pending}
       onSubmit={handleSubmit}
-      className="grid gap-3"
+      className="grid w-full min-w-0 gap-3 text-sm"
     >
       <h3 id={titleId}>Record claim decision</h3>
-      <p>This records the final decision for this claim.</p>
       {recorded && <p role="status">Decision recorded.</p>}
       {errorMessage && <p role="alert">{errorMessage}</p>}
       <div className="grid gap-1">
@@ -129,9 +127,8 @@ export function ClaimDecisionForm({
           <option value="REJECTION">Rejection</option>
         </select>
       </div>
-      {outcome === 'REJECTION' ? (
+      {outcome === 'REJECTION' && (
         <>
-          <p>Rejection resolves this claim immediately.</p>
           <div className="grid gap-1">
             <label htmlFor={reasonId}>Rejection reason</label>
             <textarea
@@ -147,14 +144,10 @@ export function ClaimDecisionForm({
             />
           </div>
         </>
-      ) : (
-        <p>
-          Repair or replacement work must be completed before the claim can be
-          resolved.
-        </p>
       )}
       <Button
         type="submit"
+        className="justify-self-start"
         disabled={
           disabled || (outcome === 'REJECTION' && !rejectionReason.trim())
         }

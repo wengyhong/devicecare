@@ -83,7 +83,7 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
-test('starts with Repair and explains action completion without showing a rejection field', async ({
+test('starts with Repair without explanatory copy or a rejection field', async ({
   page,
 }) => {
   await page.goto('/');
@@ -97,7 +97,7 @@ test('starts with Repair and explains action completion without showing a reject
     form(page).getByText(
       'Repair or replacement work must be completed before the claim can be resolved.',
     ),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(submit(page)).toBeEnabled();
 });
 
@@ -146,7 +146,7 @@ test('records Rejection with trimmed reason and explains immediate resolution', 
   await expect(textarea).toHaveAttribute('maxlength', '2000');
   await expect(
     form(page).getByText('Rejection resolves this claim immediately.'),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await submit(page).click();
   await expect(form(page).getByRole('status')).toHaveText('Decision recorded.');
   expect(calls[0].body).toEqual({

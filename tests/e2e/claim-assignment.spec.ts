@@ -18,7 +18,7 @@ function details(page: Page) {
   return page.getByRole('region', { name: 'Claim details', exact: true });
 }
 async function open(page: Page) {
-  await signIn(page);
+  await signIn(page, '/claims');
   await page
     .getByRole('region', { name: 'Claims', exact: true })
     .getByRole('button', { name: claim.id, exact: true })
@@ -35,7 +35,7 @@ for (const role of ['STORE_STAFF', 'WAREHOUSE_STAFF', 'SUPPORT_STAFF']) {
     await open(page);
     await expect(
       details(page)
-        .locator(':scope > dl')
+        .getByRole('group', { name: 'Claim facts', exact: true })
         .getByText(claim.description, { exact: true }),
     ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
@@ -61,7 +61,7 @@ for (const status of [
     await open(page);
     await expect(
       details(page)
-        .locator(':scope > dl')
+        .getByRole('group', { name: 'Claim facts', exact: true })
         .getByText(claim.description, { exact: true }),
     ).toBeVisible();
     await expect(form(page)).toHaveCount(0);
@@ -75,7 +75,7 @@ test('does not load the admin directory before claim selection', async ({
 }) => {
   services.staff = (route) =>
     route.fulfill({ json: { ...fictionalStaff, role: 'ADMIN' } });
-  await signIn(page);
+  await signIn(page, '/claims');
   await expect(
     page
       .getByRole('region', { name: 'Claims', exact: true })
@@ -157,7 +157,7 @@ test('assigns, reloads details/history, and reassigns using the refreshed versio
   await expect(form(page).getByRole('combobox')).toHaveValue('');
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByText('Fictional Assessor A', { exact: true }),
   ).toBeVisible();
   expect(services.claimDetailCalls.length).toBeGreaterThan(initialDetails);
@@ -171,12 +171,12 @@ test('assigns, reloads details/history, and reassigns using the refreshed versio
   ).toHaveCount(2);
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByText('Fictional Assessor B', { exact: true }),
   ).toBeVisible();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByText('Fictional Assessor A', { exact: true }),
   ).toHaveCount(0);
   expect(services.assignmentCalls.map((call) => call.body)).toEqual([
@@ -248,7 +248,7 @@ test('removes assignment controls when a refreshed claim has entered assessment'
   await details(page).getByRole('button', { name: 'Refresh details' }).click();
   await expect(
     details(page)
-      .locator(':scope > dl')
+      .getByRole('group', { name: 'Claim facts', exact: true })
       .getByText('Assessment', { exact: true }),
   ).toBeVisible();
   await expect(form(page)).toHaveCount(0);
@@ -282,7 +282,9 @@ test('does not reopen closed details after a pending assignment completes', asyn
     .getByRole('button', { name: 'Assign assessor', exact: true })
     .click();
   await expect.poll(() => services.assignmentCalls.length).toBe(1);
-  await details(page).getByRole('button', { name: 'Close details' }).click();
+  await details(page)
+    .getByRole('button', { name: 'Back from claim details' })
+    .click();
   release();
   await expect(details(page)).toHaveCount(0);
   expect(services.assignmentCalls).toHaveLength(1);

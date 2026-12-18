@@ -16,6 +16,12 @@ All metrics operate on claims permitted by the caller's current server-resolved 
 
 A `null` average means there is no resolved-claim duration to measure. A real average of zero hours is a valid numeric result. Keep decisions separate from workflow status: rejection is a decision that resolves a claim, so resolved rejections contribute to the resolution metric.
 
+Each **Claims by status** card links to `/claims?status=<status>`, opening page 1 of the existing scoped Claims list with that status selected. The entire card is clickable, supports keyboard navigation, and remains a link when its count is zero. Browser Back returns to Overview. This navigation does not change claims or broaden their server-enforced permission scope; the list is fetched when opened and can reflect changes since the dashboard snapshot.
+
+Claim statuses use one shared label/colour mapping across dashboard cards, work queues, claim lists (including Recent claims), details, and history: Submitted is blue, Assessment violet, Decision pending amber, Action in progress cyan, and Resolved green. Badges retain text labels; colour is supplementary. Green indicates closure, including resolved rejections, rather than approval. Decisions remain separate from statuses. All five badge text/background pairs were calculated above 4.5:1 contrast; this is not a complete accessibility audit.
+
+This presentation update passed the frontend type check/production build, repository lint/format/whitespace checks, and 136 focused Chromium cases covering status labels, status-card navigation, claim lists/details/history, queues, Recent claims, and responsive navigation. The status-card layout checks include 1024 px so long badge labels can wrap without page overflow. A desktop claim-list screenshot was inspected. Backend behaviour was unchanged; backend and full browser suites were not repeated for this update.
+
 ## Time and assessment target
 
 - Use a fictional, configurable assessment target with an initial default of **48 elapsed hours after claim submission**. Submission time is `Claim.createdAt`.
@@ -48,12 +54,22 @@ These attention queues operate within the caller's permitted claim scope and do 
 | --------------- | --------------------------------------------------------------------------------- |
 | Admin           | `SUBMITTED` claims with no assigned assessor, plus all `DECISION_PENDING` claims. |
 | Warehouse staff | Their assigned claims in `SUBMITTED`, `ASSESSMENT`, or `ACTION_IN_PROGRESS`.      |
-| Store staff     | All open claims in their currently assigned stores, for tracking progress.        |
+| Store staff     | No work-queue entries: there is no mandatory Store staff action after submission. |
 | Support staff   | All open claims in their currently assigned stores, for reviewing case progress.  |
 
 Order matching claims by `createdAt` ascending, then `id` ascending. This is oldest-submitted-claim ordering, not time since entry into the current status. The ID provides a deterministic tie-breaker when submission timestamps match.
 
 Return at most **10 items**, alongside the **total number of matching claims before that limit**. An empty queue returns `items: []` and `total: 0`. Counts must include only claims permitted to the caller. The dashboard queue is a bounded preview; it does not introduce another paginated claims screen.
+
+### Store staff tracking
+
+Updated on **17 December 2026**: Store staff retain **Your work queue**, containing only claims with a required Store staff action. The current workflow defines no such action after submission, so the queue remains visible with an empty state; ?View claim? alone does not qualify. **Recent claims** is a separate tracking section. The API work queue returns an empty list and zero total for this role, while scoped dashboard metrics remain unchanged. Viewing a record is navigation, not a required next workflow action.
+
+Recent claims reuse the authorised Claims endpoint with `page=1&pageSize=5` and no status filter. Records are ordered by submission time descending, with ID descending as a deterministic tie-breaker, and include resolved cases. The preview provides shared claim-detail navigation and a **View all claims** link; the full Claims screen remains the tracking list. Admin, Warehouse, and Support queue behaviour is unchanged by this follow-up.
+
+Recent claims load separately from the transactional dashboard metrics. Their loading, empty, and failure states do not hide those metrics; **Refresh dashboard** reloads both sections. These requests do not claim a shared database snapshot. Browser roles/store IDs are not used to construct a broader scope; the existing server-side Claims permissions still apply.
+
+Assistant-run verification for this update: **34 backend unit/HTTP checks**, **84 dashboard PostgreSQL integration checks** against the isolated test database, and **30 dashboard/Recent claims browser checks** passed against the final visible-queue layout. An earlier 50-case run also covered navigation. The final cases cover dashboard behaviour and eight new Recent claims cases: bounded newest-first tracking including resolved records, detail navigation, the assigned-store empty state, 401/403/500 handling, refresh recovery, and late-response handling on sign-out. Both workspace type checks, the frontend production build, repository lint, formatting, and whitespace checks were also run. Full application suites and a live-service walkthrough were not repeated for this update.
 
 Warehouse queue items correspond to these existing actions:
 
