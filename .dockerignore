@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.test.example
+**/*.log
+.npm-cache
+test-results
+playwright-report
+.journey-runtime
+apps/api/src/generated/prisma
