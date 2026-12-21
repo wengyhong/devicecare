@@ -32,6 +32,7 @@ describe('Reply-draft reference availability', () => {
         fromStatus: null,
         toStatus: ClaimStatus.SUBMITTED,
         createdAt: new Date('2026-12-16T00:00:00.000Z'),
+        completionDetails: null,
       },
     ],
   };
