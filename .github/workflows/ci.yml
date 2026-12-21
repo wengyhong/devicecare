@@ -1,0 +1,173 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Static checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Generate Prisma client
+        run: npm exec --workspace @devicecare/api -- prisma generate
+        env:
+          DATABASE_URL: postgresql://127.0.0.1:5432/devicecare_ci
+
+      - name: Type-check applications
+        run: npm run typecheck
+
+      - name: Type-check journey harness
+        run: npm run typecheck:journeys
+
+      - name: Build applications
+        run: npm run build
+        env:
+          VITE_API_URL: http://127.0.0.1:3002
+          VITE_SUPABASE_URL: https://devicecaretest.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_fictional_ci
+
+  backend-tests:
+    name: Backend unit and HTTP tests
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm exec --workspace @devicecare/api -- prisma generate
+        env:
+          DATABASE_URL: postgresql://127.0.0.1:5432/devicecare_ci
+
+      - name: Run backend unit and HTTP tests
+        run: npm run test --workspace @devicecare/api
+
+  database-tests:
+    name: PostgreSQL integration tests
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npm exec --workspace @devicecare/api -- prisma generate
+        env:
+          DATABASE_URL: postgresql://127.0.0.1:5432/devicecare_ci
+
+      - name: Prepare isolated test configuration
+        id: test-config
+        run: |
+          node --input-type=module <<'NODE'
+          import { randomBytes } from 'node:crypto';
+          import { writeFileSync } from 'node:fs';
+
+          const devPassword = randomBytes(24).toString('hex');
+          const testPassword = randomBytes(24).toString('hex');
+          console.log(`::add-mask::${devPassword}`);
+          console.log(`::add-mask::${testPassword}`);
+
+          writeFileSync('.env', `DEV_DB_PASSWORD=${devPassword}\nTEST_DB_PASSWORD=${testPassword}\n`, {
+            flag: 'wx', mode: 0o600,
+          });
+          writeFileSync('apps/api/.env.test', `NODE_ENV=test\nDATABASE_URL=postgresql://devicecare_test:${testPassword}@127.0.0.1:55433/devicecare_test?schema=public\n`, {
+            flag: 'wx', mode: 0o600,
+          });
+          NODE
+
+      - name: Start isolated PostgreSQL
+        run: docker compose --profile test up -d --wait --wait-timeout 60 db-test
+
+      - name: Run database integration tests
+        run: npm run test:database --workspace @devicecare/api
+
+      - name: Stop isolated PostgreSQL
+        if: ${{ always() && steps.test-config.outcome == 'success' }}
+        run: docker compose --profile test stop db-test
+
+  browser-tests:
+    name: Mocked browser tests
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium and Linux dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Run mocked browser tests
+        # Allow up to 40 minutes for tests, leaving time for installation and cleanup.
+        run: npx playwright test --forbid-only --global-timeout=2400000
