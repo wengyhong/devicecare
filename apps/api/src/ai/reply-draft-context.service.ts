@@ -1,7 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
 import { PrismaService } from '../database/prisma.service.js';
+import { ClaimHistoryAction } from '../generated/prisma/enums.js';
 import type { StaffAccess } from '../auth/staff-access.service.js';
 import { getReplyDraftScope } from './reply-draft-scope.js';
+
+const completionChangesSchema = z.object({
+  completionDetails: z.string().trim().min(1).max(4000),
+});
 
 @Injectable()
 export class ReplyDraftContextService {
@@ -35,6 +41,7 @@ export class ReplyDraftContextService {
             fromStatus: true,
             toStatus: true,
             createdAt: true,
+            changes: true,
           },
         },
       },
@@ -44,6 +51,21 @@ export class ReplyDraftContextService {
       throw new NotFoundException('Claim not found');
     }
 
-    return match;
+    return {
+      ...match,
+      history: match.history.map(({ changes, ...event }) => {
+        const completion =
+          event.action === ClaimHistoryAction.ACTION_COMPLETED
+            ? completionChangesSchema.safeParse(changes)
+            : null;
+
+        return {
+          ...event,
+          completionDetails: completion?.success
+            ? completion.data.completionDetails
+            : null,
+        };
+      }),
+    };
   }
 }

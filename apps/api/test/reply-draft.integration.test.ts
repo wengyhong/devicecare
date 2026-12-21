@@ -1320,9 +1320,65 @@ describe('ReplyDraft database behaviour', () => {
               fromStatus,
               toStatus,
               createdAt,
+              completionDetails: null,
             }),
           ),
       });
+    });
+
+    it('includes saved completion notes without exposing other history changes', async () => {
+      await prisma.claim.update({
+        where: { id: claimId },
+        data: {
+          status: ClaimStatus.RESOLVED,
+          resolvedAt: new Date(),
+          version: 2,
+        },
+      });
+      try {
+        const event = await prisma.claimHistory.create({
+          data: {
+            claimId,
+            actorId: reviewedById,
+            claimVersion: 2,
+            action: ClaimHistoryAction.ACTION_COMPLETED,
+            fromStatus: ClaimStatus.ACTION_IN_PROGRESS,
+            toStatus: ClaimStatus.RESOLVED,
+            changes: {
+              completionDetails:
+                ' Charging port replaced and power-on verified. ',
+              privateFixture: 'Exclude unrelated data from AI input.',
+            },
+          },
+        });
+
+        const context = await new ReplyDraftContextService(prisma).findContext(
+          claimId,
+          {
+            staffId: generatedById,
+            role: StaffRole.SUPPORT_STAFF,
+            storeIds: [storeId],
+          },
+        );
+
+        expect(context.history).toEqual([
+          {
+            id: event.id,
+            claimVersion: 2,
+            action: ClaimHistoryAction.ACTION_COMPLETED,
+            fromStatus: ClaimStatus.ACTION_IN_PROGRESS,
+            toStatus: ClaimStatus.RESOLVED,
+            createdAt: event.createdAt,
+            completionDetails: 'Charging port replaced and power-on verified.',
+          },
+        ]);
+        expect(JSON.stringify(context)).not.toContain('privateFixture');
+      } finally {
+        await prisma.claim.update({
+          where: { id: claimId },
+          data: { status: ClaimStatus.SUBMITTED, resolvedAt: null, version: 1 },
+        });
+      }
     });
 
     it('allows Admin without assignments and returns null for absent assessment and decision', async () => {

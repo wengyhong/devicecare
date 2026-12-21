@@ -129,6 +129,23 @@ At the 11 December checkpoint, the local workflow used n8n **3.5.6** and the seq
 
 The [15 December completion checkpoint](automation.md) records the admin event list, attempt history, authorised manual retry, preview inbox, overdue follow-ups, and a clean import of both workflow branches. All delivery evidence is for local development notification previews. Deployed automation remains unverified, and no customer messages were sent.
 
+## Admin management
+
+This section defines the permission baseline for planned store and staff-assignment management. The management screens and endpoints are not yet implemented or verified.
+
+| Operation                                 | Allowed role |
+| ----------------------------------------- | ------------ |
+| List stores for administration            | Admin        |
+| Create a store                            | Admin        |
+| List staff and their store assignments    | Admin        |
+| Assign or unassign a staff member's store | Admin        |
+
+- Every management operation requires an authenticated, active Admin, resolved by NestJS through the existing staff authentication boundary. Store, warehouse, and support staff are denied these administrative operations. Browser-supplied roles cannot grant access.
+- The administrative store list is separate from the existing registration-store selector. Store staff retain access to their permitted selling stores for device registration; that selector does not grant administrative access.
+- Store creation requires a unique store code and a name. Staff-assignment management operates on existing application staff profiles and stores; it does not create Supabase Auth accounts or provision the first Admin.
+- A staff member may belong to multiple stores. Assigning or unassigning one store changes only that membership. Current assignments are loaded on each protected request, so subsequent store-scoped access follows the updated assignments.
+- Removing a store assignment preserves purchase records, claim ownership, and historical actor references. Warehouse claim access continues to follow the assigned-assessor rule independently of store membership.
+
 ## Identity and server-owned authority
 
 - The backend authenticates callers to the current-staff endpoint by verifying a Supabase access token. Future protected operations must use the same authentication boundary and enforce their operation-specific permissions.
