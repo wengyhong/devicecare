@@ -31,15 +31,30 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/src/main.tsx*', (route) =>
     route.fulfill({
       contentType: 'application/javascript',
-      body: `import ${JSON.stringify(`/@fs/${path}`)};`,
+      body: `import ${JSON.stringify(`/@fs/${path.replace(/^\/+/, '')}`)};`,
     }),
   );
   await page.route(pattern, (route) => route.fulfill({ json: summary }));
 });
 
 test('loads a validated empty summary in Strict Mode', async ({ page }) => {
+  const harnessUrls: string[] = [];
+  const duplicateRootErrors: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/fixtures/dashboard-hook-harness.tsx'))
+      harnessUrls.push(request.url());
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('createRoot'))
+      duplicateRootErrors.push(message.text());
+  });
   await page.goto('/');
   await expect(page.getByLabel('Dashboard state')).toHaveText(ready);
+  // A noncanonical /@fs// path makes Vite evaluate this entry point twice on
+  // Linux. Strict Mode may repeat effects, but the root module must load once.
+  expect(harnessUrls).toHaveLength(1);
+  expect(new URL(harnessUrls[0]).pathname).not.toContain('/@fs//');
+  expect(duplicateRootErrors).toEqual([]);
 });
 
 for (const [status, expected] of [
@@ -122,7 +137,28 @@ for (const button of ['Change token', 'Refresh']) {
       await expect(page.getByLabel('Dashboard state')).toHaveText(
         '{"status":"checking"}',
       );
+      const before = await page.evaluate(
+        () =>
+          (window as unknown as { dashboardCalls: unknown[] }).dashboardCalls
+            .length,
+      );
       await page.getByRole('button', { name: button, exact: true }).click();
+      await expect
+        .poll(() =>
+          page.evaluate((before) => {
+            const calls = (
+              window as unknown as {
+                dashboardCalls: { signal: AbortSignal }[];
+              }
+            ).dashboardCalls;
+            return (
+              calls.length > before &&
+              calls.slice(0, -1).every((call) => call.signal.aborted) &&
+              !calls.at(-1)!.signal.aborted
+            );
+          }, before),
+        )
+        .toBe(true);
       await page.evaluate(
         ({ summary, lateOutcome, button }) => {
           type Call = {
@@ -170,11 +206,13 @@ test('aborts the pending request when unmounted', async ({ page }) => {
   );
   await page.getByRole('button', { name: 'Unmount' }).click();
   await expect(page.getByLabel('Dashboard state')).toHaveCount(0);
-  expect(
-    await page.evaluate(() =>
-      (
-        window as unknown as { dashboardSignals: AbortSignal[] }
-      ).dashboardSignals.every((signal) => signal.aborted),
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as { dashboardSignals: AbortSignal[] }
+        ).dashboardSignals.every((signal) => signal.aborted),
+      ),
+    )
+    .toBe(true);
 });

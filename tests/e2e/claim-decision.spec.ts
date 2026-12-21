@@ -452,6 +452,14 @@ for (const action of ['close', 'sign out']) {
     else
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await expect(details(page)).toHaveCount(0);
+    // Returning to Claims mounts a fresh list. Let that navigation finish before
+    // measuring whether the delayed mutation causes an additional refresh.
+    if (action === 'close')
+      await expect(
+        page
+          .getByRole('region', { name: 'Claims', exact: true })
+          .getByRole('button', { name: 'Refresh claims', exact: true }),
+      ).toBeEnabled();
     const before = {
       details: services.claimDetailCalls.length,
       list: services.claimListCalls.length,

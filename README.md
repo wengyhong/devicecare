@@ -17,7 +17,7 @@ This is an AI-assisted learning project built incrementally by a C#/.NET develop
 - Frontend staff-access loading, success, denial, and failure states.
 - Runtime environment validation and frontend health-response validation.
 - NestJS Prisma service with startup connection and orderly shutdown cleanup.
-- Ten Prisma migrations covering the nine core models and staff role/activation fields.
+- Eighteen Prisma migrations covering core application data, private-photo metadata, automation and AI drafts.
 - Repeatable seed data for two fictional stores.
 - Guarded development commands to provision a fictional staff profile and assign an existing store.
 - Separate default and guarded PostgreSQL integration test suites.
@@ -32,7 +32,7 @@ See [the core data model](docs/data-model.md) for relationships and date/time co
 
 - Node.js 24.x, as specified by `.nvmrc` and the root `package.json`.
 - npm, included with Node.js. The inspected environment uses npm 11.19.0.
-- Docker Desktop with a running Linux container engine for local PostgreSQL.
+- Docker Desktop with a running Linux container engine for local services and application images.
 
 The commands below target Windows PowerShell. `npm.cmd` avoids the PowerShell script execution restriction that can block `npm.ps1`.
 
@@ -50,6 +50,10 @@ playwright.config.ts  Isolated Chromium test configuration
 ```
 
 The root npm workspace manages both applications. Run the following commands from the repository root.
+
+## Local container startup
+
+The [local container guide](docs/local-containers.md) documents the root and API environment templates, Docker builds, one-off migrations, health checks and Compose startup. The frontend is served at `http://127.0.0.1:8080` and the API at `http://127.0.0.1:4003`. The 19 December checkpoint verified local startup and selected application operations against the existing development database; hosted deployment and a fresh-volume walkthrough remain unverified.
 
 ## Local startup
 
@@ -343,7 +347,7 @@ The frontend production build emitted a non-blocking bundle-size advisory: one m
 
 Together with the separately recorded live walkthrough, this checkpoint verifies the authentication foundation. The browser suite uses fictional sessions and mocked Auth/API responses; it does not independently verify live Supabase integration. The live sign-in, staff-access, and sign-out results were manually verified and reported by the developer.
 
-These results describe the checked revisions, not a guarantee for subsequent changes. A clean dependency installation from the lockfile has not yet been verified in this walkthrough. Rebuilding the disposable database verifies migration replay and the tested seed behaviour; it is not a complete fresh-machine setup or deployed Supabase verification. Business-operation permissions, cross-store claim access, and direct access to hosted application tables remain outside the completed authentication checkpoint.
+These results describe the checked revisions, not a guarantee for subsequent changes. Clean dependency installation from the lockfile was subsequently verified inside the Linux Docker builds; see the [local container checkpoint](docs/local-containers.md). Rebuilding the disposable database verifies migration replay and the tested seed behaviour; it is not a complete fresh-machine setup or deployed Supabase verification. Business-operation permissions, cross-store claim access, and direct access to hosted application tables remain outside the completed authentication checkpoint; later milestone evidence covers those implemented boundaries separately.
 
 ### Milestone 4 progress checkpoint — 3 December 2026
 
@@ -441,9 +445,9 @@ See [frontend navigation and verification](docs/frontend-navigation.md) for the 
 
 The 8 December Milestone 5 checkpoint passed **1,833 backend tests**, **365 PostgreSQL tests**, and **950 mocked-service browser tests**, plus type checks, builds, and ESLint on rerun. On 9 December, review confirmed that the 200 files reported after running Prettier were identical to committed content: Git's CRLF checkout behaviour conflicted with Prettier's LF output. The root `.gitattributes` now specifies `* text=auto eol=lf`. Formatting, lint, and both workspace type checks passed; the full test suites were not rerun for this line-ending-only follow-up. See the checkpoint for the live-cleanup verification gap and other limits.
 
-Milestones 7 and 8 have completed their local implementation checkpoints. Milestone 9 reviews verification and hardening across the application; CI, Docker application builds, and deployment follow in Milestone 10. The Milestone 5 checkpoint records the line-ending correction and attachment verification limits; the dashboard and AI documents record their evidence and remaining limits.
+Milestones 7 and 8 have completed their local implementation checkpoints, and [Milestone 9](docs/milestone-9.md) is complete for its documented local portfolio scope. Milestone 10 is in progress: [Docker application builds and ordered local Compose startup](docs/local-containers.md) have local verification; CI and hosted deployment remain pending. The Milestone 5 checkpoint records the line-ending correction and attachment verification limits; the dashboard and AI documents record their evidence and remaining limits.
 
-History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store photo denial walkthrough is recorded; a complete real-service Playwright journey is unverified. Automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
+History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store photo denial walkthrough is recorded. Four [real-service Playwright journeys](docs/journey-tests.md) passed with real Supabase Auth and isolated application data, using Node/Vite processes rather than Docker application images. Automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
 
 Application data is still in local Docker PostgreSQL. Supabase Auth and private Storage are live in the development project, n8n runs locally in Docker, and Gemini has local live verification for the observed fictional AI cases. Hosted application PostgreSQL, deployed n8n, application deployment, and production operational behaviour remain unconfigured or unverified. No real refunds, payments, or customer messages are implemented.
 

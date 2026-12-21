@@ -187,7 +187,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/src/main.tsx*', (route) =>
     route.fulfill({
       contentType: 'application/javascript',
-      body: `import ${JSON.stringify(`/@fs/${path}`)};`,
+      body: `import ${JSON.stringify(`/@fs/${path.replace(/^\/+/, '')}`)};`,
     }),
   );
   await page.route(pattern, (route) => route.fulfill({ json: list }));
