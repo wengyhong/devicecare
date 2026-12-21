@@ -49,7 +49,7 @@ RUN npm ci --omit=dev --workspace @devicecare/api --ignore-scripts \
     && npm cache clean --force
 
 COPY --from=build --chown=node:node /app/apps/api/dist/src ./apps/api/dist/src
-
+COPY --chown=node:node apps/api/certs/supabase-ca.crt ./apps/api/certs/supabase-ca.crt
 WORKDIR /app/apps/api
 
 USER node
