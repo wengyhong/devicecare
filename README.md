@@ -4,6 +4,15 @@ DeviceCare is a fictional retail returns and warranty portfolio application. The
 
 This is an AI-assisted learning project built incrementally by a C#/.NET developer learning TypeScript, React, and NestJS.
 
+## Hosted portfolio demo
+
+- [DeviceCare frontend](https://devicecare-web.onrender.com/)
+- [API health endpoint](https://devicecare-dogm.onrender.com/api/health)
+
+The frontend runs as a Render Static Site, the NestJS API runs in Docker on Render, and Supabase hosts application PostgreSQL, Auth and private photo Storage. Gemini is called exclusively through the API. Access uses provisioned staff accounts; account passwords and service credentials are not published here.
+
+The [21 December hosted deployment checkpoint](docs/hosted-deployment.md) records the configuration, database roles/TLS, assistant-run checks and developer-reported manual Repair journey, photos and AI draft workflow. Free-tier sleeping, project pausing and quotas affect availability. Milestone 10 remains in progress; n8n continues as a local demonstration.
+
 ## Current functionality
 
 - Device/purchase registration, scoped serial lookup, and separate return/warranty eligibility checks.
@@ -24,7 +33,7 @@ This is an AI-assisted learning project built incrementally by a C#/.NET develop
 - Playwright authentication tests using fictional sessions and intercepted Auth/API responses.
 - TypeScript, ESLint, and Prettier configuration.
 
-The core claim journey is implemented and has developer-reported live verification for repair, replacement, and rejection. See [the Milestone 4 closing review](docs/milestone-4.md) for current behaviour, API operations, evidence, and limitations. The health endpoint reports `database: "not_checked"`: it is a liveness check, without a database query on each request.
+The core claim journey is implemented and has developer-reported live verification for repair, replacement, and rejection against local application services. See [the Milestone 4 closing review](docs/milestone-4.md) for behaviour, API operations, evidence, and limitations. The subsequent hosted Repair walkthrough is recorded separately in the [deployment checkpoint](docs/hosted-deployment.md). The health endpoint reports `database: "not_checked"`: it is a liveness check, without a database query on each request.
 
 See [the core data model](docs/data-model.md) for relationships and date/time conventions, [the claim workflow](docs/claim-workflow.md) for allowed status paths, and [the permission baseline](docs/permissions.md) for implemented authentication and core business permissions. Audit timestamps are exchanged as UTC instants; purchase dates and eligibility business dates follow the documented calendar-date conventions.
 
@@ -53,7 +62,7 @@ The root npm workspace manages both applications. Run the following commands fro
 
 ## Local container startup
 
-The [local container guide](docs/local-containers.md) documents the root and API environment templates, Docker builds, one-off migrations, health checks and Compose startup. The frontend is served at `http://127.0.0.1:8080` and the API at `http://127.0.0.1:4003`. The 19 December checkpoint verified local startup and selected application operations against the existing development database; hosted deployment and a fresh-volume walkthrough remain unverified.
+The [local container guide](docs/local-containers.md) documents the root and API environment templates, Docker builds, one-off migrations, health checks and Compose startup. The frontend is served at `http://127.0.0.1:8080` and the API at `http://127.0.0.1:4003`. The 19 December checkpoint verified local startup and selected application operations against the existing development database; it did not include hosted deployment or a fresh-volume walkthrough. Later hosted verification is recorded in the [21 December deployment checkpoint](docs/hosted-deployment.md); a complete fresh-volume application walkthrough remains unverified.
 
 ## Local startup
 
@@ -196,7 +205,7 @@ Development data persists in the `devicecare-dev-data` named volume. Test data i
 
 Prisma connectivity, migration application, Store seeding, and database integration tests have been checked as described in [verification status](#verification-status). Successful startup does not establish ongoing database readiness: `/api/health` deliberately reports `database: "not_checked"`.
 
-These containers provide local PostgreSQL only, without Supabase Auth or Storage. Authentication and private photo Storage use the separately configured hosted development Supabase project. Application tables remain local; hosted application PostgreSQL has not been configured for DeviceCare. Prisma migrations are the source of truth for application-owned tables, including custom SQL check constraints that cannot be represented directly in the Prisma 7 schema. Auth and Storage configuration are managed separately.
+These containers provide local PostgreSQL only, without Supabase Auth or Storage. Authentication and private photo Storage use the separately configured hosted development Supabase project. Local development and test application tables remain in their respective Docker databases. The separate [hosted portfolio deployment](docs/hosted-deployment.md) now uses Supabase PostgreSQL for its application tables; local claims were not copied into it. Prisma migrations are the source of truth for application-owned tables, including custom SQL check constraints that cannot be represented directly in the Prisma 7 schema. Auth and Storage configuration are managed separately.
 
 ### Migrations and seed data
 
@@ -445,11 +454,11 @@ See [frontend navigation and verification](docs/frontend-navigation.md) for the 
 
 The 8 December Milestone 5 checkpoint passed **1,833 backend tests**, **365 PostgreSQL tests**, and **950 mocked-service browser tests**, plus type checks, builds, and ESLint on rerun. On 9 December, review confirmed that the 200 files reported after running Prettier were identical to committed content: Git's CRLF checkout behaviour conflicted with Prettier's LF output. The root `.gitattributes` now specifies `* text=auto eol=lf`. Formatting, lint, and both workspace type checks passed; the full test suites were not rerun for this line-ending-only follow-up. See the checkpoint for the live-cleanup verification gap and other limits.
 
-Milestones 7 and 8 have completed their local implementation checkpoints, and [Milestone 9](docs/milestone-9.md) is complete for its documented local portfolio scope. Milestone 10 is in progress: [Docker application builds and ordered local Compose startup](docs/local-containers.md) have local verification; CI and hosted deployment remain pending. The Milestone 5 checkpoint records the line-ending correction and attachment verification limits; the dashboard and AI documents record their evidence and remaining limits.
+Milestones 7 and 8 have completed their local implementation checkpoints, and [Milestone 9](docs/milestone-9.md) is complete for its documented local portfolio scope. Milestone 10 remains in progress: [Docker application builds and ordered local Compose startup](docs/local-containers.md) have local verification, GitHub Actions CI is configured, and the [hosted deployment checkpoint](docs/hosted-deployment.md) records the verified paths and remaining deployment/portfolio work. The Milestone 5 checkpoint records the line-ending correction and attachment verification limits; the dashboard and AI documents retain their earlier evidence and scope.
 
-History is append-only through application operations; no production edit/delete path exists. Direct database credentials can still alter history, so database-level tamper resistance is not claimed. Staff-management screens/APIs and production Admin provisioning remain future work. A live two-store photo denial walkthrough is recorded. Four [real-service Playwright journeys](docs/journey-tests.md) passed with real Supabase Auth and isolated application data, using Node/Vite processes rather than Docker application images. Automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
+History is append-only through application operations; no production edit/delete path exists. The hosted API's database login permits history reads/inserts, while elevated database credentials can still alter history; a tamper-proof ledger is not claimed. Staff-management screens/APIs remain [planned](docs/permissions.md#admin-management); the first hosted Admin was provisioned through a privileged setup operation. The earlier local-services checkpoint records a live two-store photo denial walkthrough. Four [real-service Playwright journeys](docs/journey-tests.md) passed with real Supabase Auth and isolated application data, using Node/Vite processes rather than Docker application images. Automated scoped API/PostgreSQL tests and mocked browser checks provide separate evidence.
 
-Application data is still in local Docker PostgreSQL. Supabase Auth and private Storage are live in the development project, n8n runs locally in Docker, and Gemini has local live verification for the observed fictional AI cases. Hosted application PostgreSQL, deployed n8n, application deployment, and production operational behaviour remain unconfigured or unverified. No real refunds, payments, or customer messages are implemented.
+Local development and automated test data remain in Docker PostgreSQL, separate from the hosted Supabase application data. The hosted walkthrough verified a complete Repair journey, private photo upload/viewing, unassigned warehouse claim denial, and Gemini reply generation/save/review/copy for the observed fictional case. Hosted Replacement/Rejection journeys, cross-store access checks and broader operational recovery remain unverified. n8n runs locally in Docker and is not connected to the hosted deployment. See the [deployment limitations](docs/hosted-deployment.md#free-tier-operation-and-remaining-work) for availability, quotas and remaining checks. No real refunds, payments, or customer messages are implemented.
 
 ## AI assistance
 
