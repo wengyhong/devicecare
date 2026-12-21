@@ -123,7 +123,10 @@ test('reports image-download failure and recovers on manual reload even when the
   );
   await expect(page.getByRole('img')).toHaveCount(0);
   const before = signingCalls;
-  expect(imageCalls).toBe(1);
+  // Chromium may retry a failed network request. Check the download occurred,
+  // then verify that manual reload makes another attempt and displays it.
+  expect(imageCalls).toBeGreaterThan(0);
+  const failedImageCalls = imageCalls;
   imageFails = false;
   const button = page.getByRole('button', {
     name: 'Reload photo',
@@ -142,6 +145,7 @@ test('reports image-download failure and recovers on manual reload even when the
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByLabel('Submission count')).toHaveText('0');
   expect(signingCalls).toBe(before + 1);
+  expect(imageCalls).toBeGreaterThan(failedImageCalls);
 });
 
 test('recovers from a signing error using the reload button', async ({

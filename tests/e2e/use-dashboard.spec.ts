@@ -122,7 +122,28 @@ for (const button of ['Change token', 'Refresh']) {
       await expect(page.getByLabel('Dashboard state')).toHaveText(
         '{"status":"checking"}',
       );
+      const before = await page.evaluate(
+        () =>
+          (window as unknown as { dashboardCalls: unknown[] }).dashboardCalls
+            .length,
+      );
       await page.getByRole('button', { name: button, exact: true }).click();
+      await expect
+        .poll(() =>
+          page.evaluate((before) => {
+            const calls = (
+              window as unknown as {
+                dashboardCalls: { signal: AbortSignal }[];
+              }
+            ).dashboardCalls;
+            return (
+              calls.length > before &&
+              calls.slice(0, -1).every((call) => call.signal.aborted) &&
+              !calls.at(-1)!.signal.aborted
+            );
+          }, before),
+        )
+        .toBe(true);
       await page.evaluate(
         ({ summary, lateOutcome, button }) => {
           type Call = {
@@ -170,11 +191,13 @@ test('aborts the pending request when unmounted', async ({ page }) => {
   );
   await page.getByRole('button', { name: 'Unmount' }).click();
   await expect(page.getByLabel('Dashboard state')).toHaveCount(0);
-  expect(
-    await page.evaluate(() =>
-      (
-        window as unknown as { dashboardSignals: AbortSignal[] }
-      ).dashboardSignals.every((signal) => signal.aborted),
-    ),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as { dashboardSignals: AbortSignal[] }
+        ).dashboardSignals.every((signal) => signal.aborted),
+      ),
+    )
+    .toBe(true);
 });

@@ -167,6 +167,25 @@ test('ignores late success after the claim changes even when a dependency ignore
     '{"status":"checking"}',
   );
   await page.getByRole('button', { name: 'Change claim', exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const calls = (
+          window as unknown as {
+            photoCalls: { id: string; signal: AbortSignal }[];
+          }
+        ).photoCalls;
+        const old = calls.filter((call) => call.id.startsWith('1111'));
+        return (
+          old.length > 0 &&
+          old.every((call) => call.signal.aborted) &&
+          calls.some(
+            (call) => call.id.startsWith('2222') && !call.signal.aborted,
+          )
+        );
+      }),
+    )
+    .toBe(true);
   await page.evaluate(() => {
     type Call = {
       id: string;
@@ -217,11 +236,13 @@ test('aborts pending requests when unmounted without reporting cancellation as a
   );
   await page.getByRole('button', { name: 'Unmount', exact: true }).click();
   await expect(page.getByLabel('Photo state')).toHaveCount(0);
-  expect(
-    await page.evaluate(() => {
-      const signals = (window as unknown as { photoSignals: AbortSignal[] })
-        .photoSignals;
-      return signals.length > 0 && signals.every((signal) => signal.aborted);
-    }),
-  ).toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const signals = (window as unknown as { photoSignals: AbortSignal[] })
+          .photoSignals;
+        return signals.length > 0 && signals.every((signal) => signal.aborted);
+      }),
+    )
+    .toBe(true);
 });

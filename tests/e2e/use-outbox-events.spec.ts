@@ -165,7 +165,27 @@ for (const button of [
       await expect(page.getByLabel('Automation event state')).toHaveText(
         '{"status":"checking"}',
       );
+      const before = await page.evaluate(
+        () =>
+          (window as unknown as { outboxCalls: unknown[] }).outboxCalls.length,
+      );
       await page.getByRole('button', { name: button, exact: true }).click();
+      await expect
+        .poll(() =>
+          page.evaluate((before) => {
+            const calls = (
+              window as unknown as {
+                outboxCalls: { signal: AbortSignal }[];
+              }
+            ).outboxCalls;
+            return (
+              calls.length > before &&
+              calls.slice(0, -1).every((call) => call.signal.aborted) &&
+              !calls.at(-1)!.signal.aborted
+            );
+          }, before),
+        )
+        .toBe(true);
       const data = {
         ...list,
         page: button === 'Next page' ? 2 : 1,
@@ -239,6 +259,18 @@ test('ignores late responses after sign-out and aborts the pending requests', as
   await expect(page.getByLabel('Automation event state')).toHaveText(
     '{"status":"signed_out"}',
   );
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const calls = (
+          window as unknown as {
+            outboxCalls: { signal: AbortSignal }[];
+          }
+        ).outboxCalls;
+        return calls.length > 0 && calls.every((call) => call.signal.aborted);
+      }),
+    )
+    .toBe(true);
   await page.evaluate((data) => {
     type Call = { signal: AbortSignal; resolve: (value: unknown) => void };
     for (const call of (window as unknown as { outboxCalls: Call[] })
@@ -269,6 +301,18 @@ test('aborts pending requests and handles their late failures on unmount', async
     '{"status":"checking"}',
   );
   await page.getByRole('button', { name: 'Unmount', exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const calls = (
+          window as unknown as {
+            outboxCalls: { signal: AbortSignal }[];
+          }
+        ).outboxCalls;
+        return calls.length > 0 && calls.every((call) => call.signal.aborted);
+      }),
+    )
+    .toBe(true);
   await page.evaluate(() => {
     type Call = { signal: AbortSignal; reject: (error: Error) => void };
     for (const call of (window as unknown as { outboxCalls: Call[] })
