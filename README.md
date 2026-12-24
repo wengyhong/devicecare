@@ -16,7 +16,11 @@ The application is deployed on Render with Supabase providing PostgreSQL, authen
 
 **Interactive demo access:** contact the project owner privately to arrange a dedicated account with the role and store access needed for your review. Admin access is reserved for guided demonstrations. The video, screenshots and source code are available without an account. See [demo access and account setup](docs/demo-accounts.md#reviewer-access-policy).
 
-[Watch the DeviceCare demo on YouTube](https://youtu.be/OngDHwHVmQI). The [demo script](docs/demo-script.md) explains the claim journey and local automation segment; it is a guide, rather than a verified transcript of the recording.
+[![Watch the DeviceCare demo on YouTube](https://img.youtube.com/vi/OngDHwHVmQI/hqdefault.jpg)](https://youtu.be/OngDHwHVmQI)
+
+**[Watch the DeviceCare demo](https://youtu.be/OngDHwHVmQI)** — click the preview to play on YouTube.
+
+The [demo script](docs/demo-script.md) explains the claim journey and local automation segment; it is a guide, rather than a verified transcript of the recording.
 
 | Environment        | What it demonstrates                                                                                                                              |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
