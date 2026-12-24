@@ -198,6 +198,9 @@ docs/              Design decisions, setup, evidence and limitations
 
 | Topic                     | Guide                                                                                                                                                                   |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Portfolio case study      | [Business problem, decisions, lessons and outcomes](docs/case-study.md)                                                                                                 |
+| API and demo accounts     | [HTTP API reference](docs/api-reference.md) · [Account setup and access](docs/demo-accounts.md)                                                                         |
+| Deployment milestone      | [Delivered work, evidence and remaining review](docs/milestone-10.md)                                                                                                   |
 | Setup and accounts        | [Local development](docs/local-development.md) · [Container startup](docs/local-containers.md)                                                                          |
 | Design                    | [Data model and dates](docs/data-model.md) · [Workflow](docs/claim-workflow.md) · [Permissions](docs/permissions.md)                                                    |
 | Frontend                  | [Navigation](docs/frontend-navigation.md) · [Dashboard metrics](docs/dashboard.md)                                                                                      |
