@@ -14,6 +14,8 @@ All branding, devices, customers and policies are fictional.
 
 The application is deployed on Render with Supabase providing PostgreSQL, authentication and private photo storage. Sign-in requires a provisioned staff account; public registration is disabled. Account passwords and service credentials are not published.
 
+**Interactive demo access:** contact the project owner privately to arrange a dedicated account with the role and store access needed for your review. Admin access is reserved for guided demonstrations. The video, screenshots and source code are available without an account. See [demo access and account setup](docs/demo-accounts.md#reviewer-access-policy).
+
 [Watch the DeviceCare demo on YouTube](https://youtu.be/OngDHwHVmQI). The [demo script](docs/demo-script.md) explains the claim journey and local automation segment; it is a guide, rather than a verified transcript of the recording.
 
 | Environment        | What it demonstrates                                                                                                                              |
@@ -200,7 +202,7 @@ docs/              Design decisions, setup, evidence and limitations
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Portfolio case study      | [Business problem, decisions, lessons and outcomes](docs/case-study.md)                                                                                                 |
 | API and demo accounts     | [HTTP API reference](docs/api-reference.md) · [Account setup and access](docs/demo-accounts.md)                                                                         |
-| Deployment milestone      | [Delivered work, evidence and remaining review](docs/milestone-10.md)                                                                                                   |
+| Deployment checkpoint     | [Delivered work, evidence and remaining review](docs/milestone-10.md)                                                                                                   |
 | Setup and accounts        | [Local development](docs/local-development.md) · [Container startup](docs/local-containers.md)                                                                          |
 | Design                    | [Data model and dates](docs/data-model.md) · [Workflow](docs/claim-workflow.md) · [Permissions](docs/permissions.md)                                                    |
 | Frontend                  | [Navigation](docs/frontend-navigation.md) · [Dashboard metrics](docs/dashboard.md)                                                                                      |
@@ -209,13 +211,12 @@ docs/              Design decisions, setup, evidence and limitations
 
 ## Scope and known limitations
 
-- This is a fictional portfolio deployment. No real refunds, payments, public registration or customer-message delivery are implemented.
-- n8n and its staff-email inbox run locally. Hosted webhook delivery and recovery have not been configured or verified.
-- Hosted Replacement/Rejection journeys, hosted cross-store denial and broader recovery checks remain outside the recorded hosted walkthrough.
-- Audit history is append-only through application operations; elevated database administrators can still change database records.
-- AI evaluation covers representative examples and documented failures. Human review remains necessary; references and schema validation do not establish factual correctness.
-- Free-tier availability, backup/restore, sustained performance and complete fresh-project reproduction are documented operational gaps. A frontend bundle-size advisory remains open.
-- Milestone 10 portfolio/deployment work is still in progress. Detailed historical evidence remains in the linked milestone documents.
+- **Release scope:** fictional portfolio data and policies; no real refunds/payments, public registration or customer-message delivery. Reviewed drafts can be copied, but are not sent by the application.
+- **Account administration:** store creation and staff-role/store-assignment management screens/APIs are not implemented. Accounts and assignments require the documented setup operations.
+- **Automation deployment:** n8n and Mailpit run locally and are disconnected from the hosted API. Local SMTP recovery has been demonstrated; hosted webhook delivery/recovery remains unconfigured. SMTP retries can duplicate email.
+- **Hosted verification:** the recorded checkpoint covers a Repair journey, photos and AI drafts. Hosted Replacement/Rejection, Store/Support and cross-store scenarios remain unverified there, separately from the local automated journeys. See [verification scope](docs/hosted-deployment.md#verification-evidence).
+- **Audit and AI boundaries:** history is append-only through application operations, but elevated database administrators can alter records. AI output requires human checking; schema validation and references do not prove factual correctness.
+- **Operations and performance:** free-tier services may sleep, pause or reach quotas. Backup/restore, sustained performance and complete fresh-project reproduction remain unverified. Earlier builds reported a bundle-size advisory; initial-load performance has not been measured.
 
 ## AI-assisted development
 

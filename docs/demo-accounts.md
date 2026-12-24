@@ -2,6 +2,17 @@
 
 DeviceCare has no public registration or shared credentials published in the repository. For a guided review, arrange access privately with the project owner, or use the [recorded demo](https://youtu.be/OngDHwHVmQI). Do not put passwords, access tokens or service secrets in GitHub issues, screenshots or recordings.
 
+## Reviewer access policy
+
+Interactive access is arranged privately with the project owner. Reviewers can also use the video, screenshots and source code without a login. Public shared account credentials are not provided.
+
+- Use dedicated reviewer accounts and fictional records. Grant only the role and store access needed for the review.
+- Reserve Admin access for guided demonstrations, since it permits claim decisions, assessor assignment and automation retries.
+- Share credentials through an agreed private channel; do not post them in the README, issues or recordings.
+- Deactivate the application staff profile when the agreed review period ends. Active-profile checks apply to protected API requests; existing signed photo URLs can remain usable until expiry, and downloaded files cannot be retracted.
+
+This is an access policy, not an implemented invitation or automatic account-expiry feature. The owner must provision and deactivate accounts explicitly. A public shared-account demo would need further work on abuse controls, data resets and API usage limits.
+
 ## Account model
 
 Supabase Auth owns sign-in identities and passwords. Application PostgreSQL owns `StaffProfile` and `StaffStoreAssignment` records. A profile links to the Auth user's UUID through unique `authUserId`; the profile's own `id` is the application staff ID used for assignments, assessments and history.
